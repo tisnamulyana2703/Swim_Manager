@@ -3,33 +3,35 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useRef } from 'react';
 import { useSwimData } from '../context/SwimDataContext';
 import { 
   buildChampionshipSpreadsheetData, 
   downloadChampionshipExcel, 
-  getGoogleAppsScriptCode 
+  getGoogleAppsScriptCode,
+  parseExcelFileToPullResponse,
+  parseSheetsToChampionshipData,
+  type ChampionshipRawDatabase,
+  type SpreadsheetPullResponse
 } from '../utils/spreadsheetExport';
 import { 
-  FileSpreadsheet, 
   CloudUpload, 
+  CloudDownload,
   Copy, 
   Check, 
   Download, 
+  Upload,
   ExternalLink, 
   CheckCircle2, 
   AlertCircle, 
   RefreshCw, 
-  Code2, 
   Table, 
   Info, 
   HelpCircle,
   FileCode,
-  Layers,
-  Users,
-  Trophy,
-  ShieldAlert,
-  ArrowRight
+  Database,
+  ArrowLeftRight,
+  X
 } from 'lucide-react';
 
 export const SpreadsheetSyncView: React.FC = () => {
@@ -39,17 +41,25 @@ export const SpreadsheetSyncView: React.FC = () => {
     athletes, 
     events, 
     incidents, 
+    officialMinutes,
+    customStrokes,
+    customAgeGroups,
     clubMedalTally, 
     getStrokeLabel, 
     getEventAgeGroupsLabel,
     googleAppsScriptUrl,
     setGoogleAppsScriptUrl,
     lastSpreadsheetSync,
-    setLastSpreadsheetSync
+    setLastSpreadsheetSync,
+    lastSpreadsheetPull,
+    setLastSpreadsheetPull,
+    restoreFullDatabase
   } = useSwimData();
 
   const [inputUrl, setInputUrl] = useState<string>(googleAppsScriptUrl || '');
   const [isSyncing, setIsSyncing] = useState<boolean>(false);
+  const [isPulling, setIsPulling] = useState<boolean>(false);
+  const [isApplyingPull, setIsApplyingPull] = useState<boolean>(false);
   const [syncStatus, setSyncStatus] = useState<'IDLE' | 'SUCCESS' | 'ERROR'>('IDLE');
   const [statusMessage, setStatusMessage] = useState<string>('');
   const [copiedCode, setCopiedCode] = useState<boolean>(false);
@@ -58,7 +68,62 @@ export const SpreadsheetSyncView: React.FC = () => {
     'infoKejuaraan' | 'dataKlub' | 'dataAtlet' | 'nomorLomba' | 'startingListSeri' | 'hasilLomba' | 'klasemenMedali' | 'catatanKasusDQ'
   >('dataAtlet');
 
-  // Build the complete dataset
+  // Pull preview modal state
+  const [pullPreview, setPullPreview] = useState<SpreadsheetPullResponse | null>(null);
+  const [pullMode, setPullMode] = useState<'RAW_BACKUP' | 'PARSE_SHEETS'>('RAW_BACKUP');
+  const [syncCloudAfterPull, setSyncCloudAfterPull] = useState<boolean>(true);
+  const [showManualJsonPull, setShowManualJsonPull] = useState<boolean>(false);
+  const [manualJsonText, setManualJsonText] = useState<string>('');
+  const excelInputRef = useRef<HTMLInputElement>(null);
+
+  // Helper: Fallback JSONP loader for Google Apps Script Web App when browser/iframe blocks fetch CORS
+  const fetchSpreadsheetViaJsonp = (baseUrl: string): Promise<SpreadsheetPullResponse> => {
+    return new Promise((resolve, reject) => {
+      const cbName = `__swimrace_pull_${Date.now()}_${Math.floor(Math.random() * 10000)}`;
+      const separator = baseUrl.includes('?') ? '&' : '?';
+      const scriptUrl = `${baseUrl}${separator}action=pull&callback=${encodeURIComponent(cbName)}&_t=${Date.now()}`;
+      const script = document.createElement('script');
+      let settled = false;
+
+      const cleanup = () => {
+        if (script.parentNode) script.parentNode.removeChild(script);
+        try {
+          delete (window as unknown as Record<string, unknown>)[cbName];
+        } catch {
+          (window as unknown as Record<string, unknown>)[cbName] = undefined;
+        }
+      };
+
+      const timeoutId = window.setTimeout(() => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        reject(new Error('Waktu tunggu habis (timeout) saat menghubungi Web App Spreadsheet.'));
+      }, 12000);
+
+      (window as unknown as Record<string, unknown>)[cbName] = (data: SpreadsheetPullResponse) => {
+        if (settled) return;
+        settled = true;
+        window.clearTimeout(timeoutId);
+        cleanup();
+        resolve(data);
+      };
+
+      script.src = scriptUrl;
+      script.async = true;
+      script.onerror = () => {
+        if (settled) return;
+        settled = true;
+        window.clearTimeout(timeoutId);
+        cleanup();
+        reject(new Error('Web App tidak merespons format JSON/JSONP (kemungkinan Code.gs belum diperbarui atau akses belum "Siapa saja / Anyone").'));
+      };
+
+      document.head.appendChild(script);
+    });
+  };
+
+  // Build the complete dataset (including lossless rawDatabase for 2-way sync)
   const spreadsheetData = useMemo(() => {
     return buildChampionshipSpreadsheetData(
       championship,
@@ -68,11 +133,43 @@ export const SpreadsheetSyncView: React.FC = () => {
       incidents,
       clubMedalTally,
       getStrokeLabel,
-      getEventAgeGroupsLabel
+      getEventAgeGroupsLabel,
+      officialMinutes,
+      customStrokes,
+      customAgeGroups
     );
-  }, [championship, clubs, athletes, events, incidents, clubMedalTally, getStrokeLabel, getEventAgeGroupsLabel]);
+  }, [
+    championship,
+    clubs,
+    athletes,
+    events,
+    incidents,
+    clubMedalTally,
+    getStrokeLabel,
+    getEventAgeGroupsLabel,
+    officialMinutes,
+    customStrokes,
+    customAgeGroups
+  ]);
 
   const gasCode = useMemo(() => getGoogleAppsScriptCode(), []);
+
+  // Compute previewed database object based on selected pullMode
+  const resolvedPullDatabase = useMemo<ChampionshipRawDatabase | null>(() => {
+    if (!pullPreview) return null;
+    if (pullMode === 'RAW_BACKUP' && pullPreview.rawDatabase) {
+      return pullPreview.rawDatabase;
+    }
+    if (pullPreview.sheets) {
+      return parseSheetsToChampionshipData(pullPreview.sheets, {
+        championship,
+        officialMinutes,
+        customStrokes,
+        customAgeGroups,
+      });
+    }
+    return pullPreview.rawDatabase || null;
+  }, [pullPreview, pullMode, championship, officialMinutes, customStrokes, customAgeGroups]);
 
   // Save URL
   const handleSaveUrl = () => {
@@ -131,10 +228,11 @@ export const SpreadsheetSyncView: React.FC = () => {
 
     try {
       // Send payload
-      // Using mode: 'no-cors' allows sending cross-origin data to Google Apps Script Web App without CORS preflight blocks
+      // Using mode: 'no-cors' + credentials: 'omit' avoids CORS preflight blocks and multi-account Google redirects
       await fetch(url, {
         method: 'POST',
         mode: 'no-cors',
+        credentials: 'omit',
         headers: {
           'Content-Type': 'text/plain;charset=utf-8',
         },
@@ -149,13 +247,187 @@ export const SpreadsheetSyncView: React.FC = () => {
       setGoogleAppsScriptUrl(url);
       setLastSpreadsheetSync(now);
       setSyncStatus('SUCCESS');
-      setStatusMessage(`Data kejuaraan berhasil dikirim dan disimpan ke seluruh lembar kerja Google Spreadsheet pada ${now}.`);
-    } catch (err: any) {
-      console.error('Spreadsheet sync error:', err);
+      setShowManualJsonPull(false);
+      setStatusMessage(`Data kejuaraan berhasil dikirim dan disimpan ke seluruh lembar kerja Google Spreadsheet (termasuk backup 2 arah) pada ${now}.`);
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Terjadi kesalahan jaringan';
       setSyncStatus('ERROR');
-      setStatusMessage(`Gagal menyinkronkan data: ${err.message || 'Terjadi kesalahan jaringan'}. Periksa izin deployment Web App (Pastikan: Siapa saja / Anyone).`);
+      setStatusMessage(`Gagal menyinkronkan data: ${msg}. Periksa koneksi internet dan izin deployment Web App (Pastikan: Siapa saja / Anyone).`);
     } finally {
       setIsSyncing(false);
+    }
+  };
+
+  // Validate and open preview modal from a parsed SpreadsheetPullResponse
+  const openPullPreviewFromResponse = (parsed: SpreadsheetPullResponse, sourceUrl?: string) => {
+    if (!parsed || !parsed.success) {
+      setSyncStatus('ERROR');
+      setStatusMessage(parsed?.message || 'Gagal membaca data dari Google Spreadsheet.');
+      return;
+    }
+
+    const hasSheetRows =
+      parsed.sheets && Object.values(parsed.sheets).some(rows => Array.isArray(rows) && rows.length > 1);
+    if (!parsed.hasRawBackup && !hasSheetRows) {
+      setSyncStatus('ERROR');
+      setStatusMessage('Spreadsheet terhubung, tetapi belum berisi data kejuaraan SwimRace. Simpan data terlebih dahulu atau pastikan lembar kerja 1–8 terisi.');
+      return;
+    }
+
+    if (sourceUrl) {
+      setGoogleAppsScriptUrl(sourceUrl);
+    }
+    setShowManualJsonPull(false);
+    setManualJsonText('');
+    setPullMode(parsed.hasRawBackup && parsed.rawDatabase ? 'RAW_BACKUP' : 'PARSE_SHEETS');
+    setPullPreview(parsed);
+    setStatusMessage('');
+  };
+
+  // Pull data from Google Spreadsheet via Apps Script Web App (GET ?action=pull with automatic JSONP fallback)
+  const handlePullFromSpreadsheet = async () => {
+    const url = inputUrl.trim() || googleAppsScriptUrl.trim();
+    if (!url) {
+      setSyncStatus('ERROR');
+      setStatusMessage('Silakan masukkan URL Aplikasi Web Google Apps Script terlebih dahulu sebelum menarik data.');
+      return;
+    }
+
+    if (!url.startsWith('https://script.google.com/macros/s/') || !url.includes('/exec')) {
+      setSyncStatus('ERROR');
+      setStatusMessage('Format URL tidak valid. Pastikan URL berasal dari deployment Google Apps Script yang berakhiran /exec.');
+      return;
+    }
+
+    setIsPulling(true);
+    setSyncStatus('IDLE');
+    setStatusMessage('Sedang mengambil data dari Google Spreadsheet...');
+
+    try {
+      const separator = url.includes('?') ? '&' : '?';
+      const pullEndpoint = `${url}${separator}action=pull&_t=${Date.now()}`;
+
+      let parsed: SpreadsheetPullResponse | null = null;
+
+      try {
+        const response = await fetch(pullEndpoint, {
+          method: 'GET',
+          mode: 'cors',
+          credentials: 'omit',
+          redirect: 'follow',
+          cache: 'no-store',
+        });
+
+        if (!response.ok) {
+          throw new Error(`HTTP ${response.status} (${response.statusText})`);
+        }
+
+        const rawText = await response.text();
+
+        // Detect if the user still has an old Code.gs deployed (which returns HTML instead of JSON)
+        if (rawText.trim().startsWith('<')) {
+          setSyncStatus('ERROR');
+          setStatusMessage(
+            'Web App Google Apps Script Anda masih menggunakan versi Code.gs lama (mengembalikan halaman HTML, bukan JSON). ' +
+            'Salin kode Code.gs terbaru di panel kanan, tempel ke editor Apps Script, lalu klik Terapkan > Kelola deployment > Edit > pilih Versi Baru > Terapkan.'
+          );
+          return;
+        }
+
+        parsed = JSON.parse(rawText) as SpreadsheetPullResponse;
+      } catch {
+        // Direct fetch blocked by CORS / Google redirect -> automatically try JSONP fallback
+        parsed = await fetchSpreadsheetViaJsonp(url);
+      }
+
+      if (parsed) {
+        openPullPreviewFromResponse(parsed, url);
+      }
+    } catch {
+      setSyncStatus('ERROR');
+      setStatusMessage(
+        'Tidak dapat menarik data langsung dari URL Web App (diblokir CORS / Code.gs lama / akses belum "Siapa saja"). ' +
+        'Pastikan: (1) Kode Code.gs terbaru sudah di-deploy ulang ke "Versi Baru", dan (2) Akses Web App disetel ke "Siapa saja (Anyone)". ' +
+        'Anda juga dapat memeriksa respons lewat tombol "Buka Data di Tab Baru" di bawah atau mengimpor dari berkas Excel (.xlsx).'
+      );
+    } finally {
+      setIsPulling(false);
+    }
+  };
+
+  // Manual JSON paste handler (backup option if browser/network strictly blocks Google Apps Script cross-origin requests)
+  const handleParseManualJson = () => {
+    const trimmed = manualJsonText.trim();
+    if (!trimmed) {
+      setSyncStatus('ERROR');
+      setStatusMessage('Tempelkan teks JSON yang disalin dari tab URL Web App (?action=pull) terlebih dahulu.');
+      return;
+    }
+    try {
+      const parsed = JSON.parse(trimmed) as SpreadsheetPullResponse;
+      openPullPreviewFromResponse(parsed);
+    } catch {
+      setSyncStatus('ERROR');
+      setStatusMessage('Format teks bukan JSON yang valid. Pastikan Anda menyalin seluruh teks JSON dari halaman ?action=pull.');
+    }
+  };
+
+  // Import data directly from a local Excel (.xlsx) workbook
+  const handleExcelFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    setIsPulling(true);
+    setSyncStatus('IDLE');
+    setStatusMessage(`Sedang membaca berkas Excel "${file.name}"...`);
+
+    try {
+      const parsed = await parseExcelFileToPullResponse(file);
+      if (!parsed.success) {
+        setSyncStatus('ERROR');
+        setStatusMessage(parsed.message || 'Format berkas Excel tidak sesuai.');
+        return;
+      }
+      setPullMode(parsed.hasRawBackup && parsed.rawDatabase ? 'RAW_BACKUP' : 'PARSE_SHEETS');
+      setPullPreview(parsed);
+      setStatusMessage('');
+    } catch (err: any) {
+      setSyncStatus('ERROR');
+      setStatusMessage(`Gagal membaca file Excel: ${err.message || 'Berkas rusak atau format tidak didukung.'}`);
+    } finally {
+      setIsPulling(false);
+    }
+  };
+
+  // Confirm and apply pulled data into the application (and optionally Firebase Cloud)
+  const handleConfirmApplyPull = async () => {
+    if (!resolvedPullDatabase) return;
+    setIsApplyingPull(true);
+    try {
+      const ok = await restoreFullDatabase(resolvedPullDatabase, syncCloudAfterPull);
+      if (ok) {
+        const now = new Date().toLocaleString('id-ID', {
+          dateStyle: 'medium',
+          timeStyle: 'short',
+        });
+        setLastSpreadsheetPull(now);
+        setSyncStatus('SUCCESS');
+        setStatusMessage(
+          `Data dari "${pullPreview?.spreadsheetName || 'Spreadsheet'}" berhasil ditarik ke aplikasi ` +
+          `(${resolvedPullDatabase.clubs.length} klub, ${resolvedPullDatabase.athletes.length} atlet, ${resolvedPullDatabase.events.length} nomor lomba)` +
+          `${syncCloudAfterPull ? ' dan disinkronkan ke Cloud Realtime' : ''} pada ${now}.`
+        );
+        setPullPreview(null);
+      } else {
+        setSyncStatus('ERROR');
+        setStatusMessage('Gagal menerapkan data yang ditarik ke aplikasi.');
+      }
+    } catch (err: any) {
+      setSyncStatus('ERROR');
+      setStatusMessage(`Terjadi kesalahan saat menerapkan data: ${err.message || err}`);
+    } finally {
+      setIsApplyingPull(false);
     }
   };
 
@@ -175,52 +447,92 @@ export const SpreadsheetSyncView: React.FC = () => {
 
   return (
     <div className="space-y-6">
+      {/* Hidden Excel File Input for Direct Import */}
+      <input
+        ref={excelInputRef}
+        type="file"
+        accept=".xlsx,.xls"
+        onChange={handleExcelFileChange}
+        className="hidden"
+      />
+
       {/* Top Banner / Hero Header */}
       <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-xs flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 flex-wrap">
             <span className="px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wider bg-emerald-100 text-emerald-800 rounded-md inline-flex items-center gap-1">
-              <FileSpreadsheet className="w-3.5 h-3.5" />
-              Integrasi Google Spreadsheet
+              <ArrowLeftRight className="w-3.5 h-3.5" />
+              Sinkronisasi 2 Arah Spreadsheet
             </span>
             <span className="text-xs text-slate-400 font-mono">
-              Multi-Sheet Sync · 8 Lembar Kerja
+              Simpan (Push) &amp; Tarik Data (Pull) · 8+1 Lembar Kerja
             </span>
           </div>
           <h1 className="text-xl font-bold text-slate-900 mt-1">
-            Simpan Seluruh Data Kejuaraan ke Spreadsheet
+            Simpan &amp; Tarik Data Kejuaraan dari Spreadsheet
           </h1>
           <p className="text-xs text-slate-500 mt-0.5 max-w-3xl">
-            Fitur khusus untuk mengekspor dan menyinkronkan seluruh database kejuaraan renang (Info Kejuaraan, Klub, Atlet, Nomor Lomba, Starting List, Hasil, Medali, &amp; Catatan Kasus) langsung ke Google Spreadsheet via Google Apps Script Web App atau unduh berkas Excel.
+            Simpan seluruh database kejuaraan ke Google Spreadsheet atau tarik kembali data dari Google Spreadsheet / berkas Excel (.xlsx) langsung ke aplikasi dengan pratinjau sebelum diterapkan.
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => excelInputRef.current?.click()}
+            disabled={isPulling || isSyncing}
+            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 shadow-2xs transition-colors cursor-pointer"
+            title="Impor kembali data dari file Excel (.xlsx) yang pernah diunduh"
+          >
+            <Upload className="w-4 h-4 text-sky-600" />
+            <span>Impor Excel (.xlsx)</span>
+          </button>
+
           <button
             type="button"
             onClick={handleDownloadExcel}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 shadow-2xs transition-colors cursor-pointer"
-            title="Unduh seluruh database kejuaraan ke file Excel (.xlsx) dengan 8 lembar kerja terformat"
+            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 shadow-2xs transition-colors cursor-pointer"
+            title="Unduh seluruh database kejuaraan ke file Excel (.xlsx) dengan lembar kerja terformat"
           >
             <Download className="w-4 h-4 text-emerald-600" />
-            <span>Unduh File Excel (.xlsx)</span>
+            <span>Unduh Excel (.xlsx)</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={handlePullFromSpreadsheet}
+            disabled={isPulling || isSyncing}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold rounded-lg bg-sky-600 hover:bg-sky-700 disabled:bg-sky-400 text-white shadow-xs transition-colors cursor-pointer"
+            title="Tarik data kejuaraan dari Google Spreadsheet ke dalam aplikasi"
+          >
+            {isPulling ? (
+              <>
+                <RefreshCw className="w-4 h-4 animate-spin" />
+                <span>Menarik Data...</span>
+              </>
+            ) : (
+              <>
+                <CloudDownload className="w-4 h-4" />
+                <span>Tarik dari Spreadsheet</span>
+              </>
+            )}
           </button>
 
           <button
             type="button"
             onClick={handleSyncToSpreadsheet}
-            disabled={isSyncing}
-            className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:bg-emerald-400 text-white shadow-xs transition-colors cursor-pointer"
+            disabled={isSyncing || isPulling}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:bg-emerald-400 text-white shadow-xs transition-colors cursor-pointer"
           >
             {isSyncing ? (
               <>
                 <RefreshCw className="w-4 h-4 animate-spin" />
-                <span>Menyimpan ke Spreadsheet...</span>
+                <span>Menyimpan...</span>
               </>
             ) : (
               <>
                 <CloudUpload className="w-4 h-4" />
-                <span>Simpan ke Google Spreadsheet</span>
+                <span>Simpan ke Spreadsheet</span>
               </>
             )}
           </button>
@@ -243,13 +555,66 @@ export const SpreadsheetSyncView: React.FC = () => {
           ) : (
             <Info className="w-5 h-5 text-sky-600 shrink-0 mt-0.5" />
           )}
-          <div className="flex-1 text-xs">
-            <p className="font-semibold">{statusMessage}</p>
-            {lastSpreadsheetSync && syncStatus === 'SUCCESS' && (
-              <p className="text-[11px] text-emerald-700 mt-0.5">
-                Waktu Sinkronisasi Terakhir: <strong>{lastSpreadsheetSync}</strong>
-              </p>
+          <div className="flex-1 text-xs space-y-2">
+            <p className="font-semibold leading-relaxed">{statusMessage}</p>
+
+            {syncStatus === 'ERROR' && (inputUrl.trim() || googleAppsScriptUrl.trim()).includes('/exec') && (
+              <div className="flex flex-wrap items-center gap-2 pt-1">
+                <a
+                  href={`${(inputUrl.trim() || googleAppsScriptUrl.trim())}${(inputUrl.trim() || googleAppsScriptUrl.trim()).includes('?') ? '&' : '?'}action=pull`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-white border border-rose-300 text-rose-800 hover:bg-rose-100 font-semibold text-[11px] transition-colors"
+                >
+                  <ExternalLink className="w-3 h-3" />
+                  <span>Buka Data di Tab Baru (?action=pull)</span>
+                </a>
+                <button
+                  type="button"
+                  onClick={() => setShowManualJsonPull(prev => !prev)}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-rose-700 hover:bg-rose-800 text-white font-semibold text-[11px] transition-colors cursor-pointer"
+                >
+                  <span>{showManualJsonPull ? 'Tutup Tempel JSON' : 'Tempel JSON Hasil Pull'}</span>
+                </button>
+              </div>
             )}
+
+            {showManualJsonPull && (
+              <div className="mt-2 p-3 rounded-lg bg-white border border-rose-200 space-y-2">
+                <p className="text-[11px] text-slate-600">
+                  Klik <strong>Buka Data di Tab Baru</strong> di atas, salin seluruh teks JSON yang muncul (<code>Ctrl+A</code> lalu <code>Ctrl+C</code>), lalu tempelkan di bawah ini:
+                </p>
+                <textarea
+                  rows={3}
+                  value={manualJsonText}
+                  onChange={(e) => setManualJsonText(e.target.value)}
+                  placeholder='{"success":true,"spreadsheetName":"...","rawDatabase":{...}}'
+                  className="w-full px-2.5 py-2 text-[11px] font-mono bg-slate-50 border border-slate-300 rounded-md focus:outline-hidden focus:border-sky-500 text-slate-800"
+                />
+                <div className="flex justify-end">
+                  <button
+                    type="button"
+                    onClick={handleParseManualJson}
+                    className="px-3 py-1.5 rounded-md bg-sky-600 hover:bg-sky-700 text-white font-bold text-[11px] cursor-pointer"
+                  >
+                    Muat &amp; Pratinjau Data JSON
+                  </button>
+                </div>
+              </div>
+            )}
+
+            <div className="flex flex-wrap gap-x-4 gap-y-0.5">
+              {lastSpreadsheetSync && (
+                <p className="text-[11px] text-slate-600">
+                  Terakhir Disimpan: <strong>{lastSpreadsheetSync}</strong>
+                </p>
+              )}
+              {lastSpreadsheetPull && (
+                <p className="text-[11px] text-slate-600">
+                  Terakhir Ditarik: <strong>{lastSpreadsheetPull}</strong>
+                </p>
+              )}
+            </div>
           </div>
         </div>
       )}
@@ -378,34 +743,53 @@ export const SpreadsheetSyncView: React.FC = () => {
                 )}
               </div>
 
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 {googleAppsScriptUrl && (
                   <a
                     href={googleAppsScriptUrl}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="text-xs text-sky-600 hover:text-sky-800 underline inline-flex items-center gap-1"
+                    className="text-xs text-sky-600 hover:text-sky-800 underline inline-flex items-center gap-1 mr-1"
                   >
-                    <span>Uji Buka di Tab Baru</span>
+                    <span>Uji URL</span>
                     <ExternalLink className="w-3 h-3" />
                   </a>
                 )}
 
                 <button
                   type="button"
+                  onClick={handlePullFromSpreadsheet}
+                  disabled={isPulling || isSyncing}
+                  className="px-3 py-1.5 text-xs font-bold rounded-lg bg-sky-600 hover:bg-sky-700 disabled:bg-sky-400 text-white shadow-2xs inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  {isPulling ? (
+                    <>
+                      <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                      <span>Menarik...</span>
+                    </>
+                  ) : (
+                    <>
+                      <CloudDownload className="w-3.5 h-3.5" />
+                      <span>Tarik ke Aplikasi</span>
+                    </>
+                  )}
+                </button>
+
+                <button
+                  type="button"
                   onClick={handleSyncToSpreadsheet}
-                  disabled={isSyncing}
-                  className="px-3.5 py-1.5 text-xs font-bold rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:bg-emerald-400 text-white shadow-2xs inline-flex items-center gap-1.5 cursor-pointer"
+                  disabled={isSyncing || isPulling}
+                  className="px-3 py-1.5 text-xs font-bold rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:bg-emerald-400 text-white shadow-2xs inline-flex items-center gap-1.5 cursor-pointer"
                 >
                   {isSyncing ? (
                     <>
                       <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                      <span>Sedang Sinkron...</span>
+                      <span>Menyimpan...</span>
                     </>
                   ) : (
                     <>
                       <CloudUpload className="w-3.5 h-3.5" />
-                      <span>Sinkronkan Sekarang</span>
+                      <span>Simpan ke Sheet</span>
                     </>
                   )}
                 </button>
@@ -487,9 +871,12 @@ export const SpreadsheetSyncView: React.FC = () => {
                   5
                 </span>
                 <div>
-                  <strong className="text-slate-900 font-semibold">Tempel URL Web App ke Aplikasi:</strong>
+                  <strong className="text-slate-900 font-semibold">Simpan &amp; Tarik Data 2 Arah:</strong>
                   <p className="text-slate-500 mt-0.5">
-                    Salin URL Web App yang berakhiran <code>/exec</code>, tempelkan ke kolom URL di atas, lalu klik <strong>Simpan &amp; Sinkronkan Sekarang</strong>! Seluruh 8 lembar kerja akan langsung terisi secara otomatis.
+                    Tempelkan URL <code>/exec</code> di atas. Klik <strong>Simpan ke Spreadsheet</strong> untuk mengirim 8 lembar kerja + backup utuh (<code>9_DB_BACKUP_JSON</code>), atau klik <strong>Tarik dari Spreadsheet</strong> kapan saja untuk memulihkan data ke aplikasi ini.
+                  </p>
+                  <p className="text-[11px] text-amber-700 bg-amber-50 border border-amber-200 rounded-md px-2.5 py-1.5 mt-1.5">
+                    <strong>Sudah pernah deploy skrip lama?</strong> Perbarui kode <code>Code.gs</code> di Apps Script lalu klik <strong>Terapkan &gt; Kelola deployment &gt; Edit &gt; pilih Versi baru &gt; Terapkan</strong> agar fitur <em>Tarik Data</em> aktif.
                   </p>
                 </div>
               </li>
@@ -656,6 +1043,204 @@ export const SpreadsheetSyncView: React.FC = () => {
           <span>Seluruh baris lengkap akan otomatis terisi saat disinkronkan ke Spreadsheet.</span>
         </div>
       </div>
+
+      {/* Preview & Confirmation Modal for Pulling Data from Spreadsheet / Excel */}
+      {pullPreview && resolvedPullDatabase && (
+        <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-2xl w-full overflow-hidden">
+            {/* Modal Header */}
+            <div className="px-6 py-4 bg-slate-900 text-white flex items-start justify-between gap-4">
+              <div>
+                <div className="flex items-center gap-2 text-sky-400 text-[11px] font-bold uppercase tracking-wider">
+                  <CloudDownload className="w-3.5 h-3.5" />
+                  <span>Konfirmasi Tarik Data ke Aplikasi</span>
+                </div>
+                <h3 className="text-base font-bold text-white mt-0.5">
+                  {pullPreview.spreadsheetName || 'Google Spreadsheet'}
+                </h3>
+                {pullPreview.pulledAt && (
+                  <p className="text-[11px] text-slate-400 mt-0.5">
+                    Diambil pada {new Date(pullPreview.pulledAt).toLocaleString('id-ID')}
+                  </p>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => setPullPreview(null)}
+                disabled={isApplyingPull}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Modal Body */}
+            <div className="p-6 space-y-5 max-h-[75vh] overflow-y-auto">
+              {/* Source Mode Selector */}
+              <div className="space-y-2">
+                <label className="text-xs font-bold text-slate-700 uppercase tracking-wider block">
+                  Sumber Pembacaan Data
+                </label>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <button
+                    type="button"
+                    disabled={!pullPreview.hasRawBackup}
+                    onClick={() => setPullMode('RAW_BACKUP')}
+                    className={`p-3 rounded-xl border text-left transition-all ${
+                      pullMode === 'RAW_BACKUP' && pullPreview.hasRawBackup
+                        ? 'border-sky-500 bg-sky-50 ring-1 ring-sky-500'
+                        : !pullPreview.hasRawBackup
+                        ? 'border-slate-200 bg-slate-50 opacity-50 cursor-not-allowed'
+                        : 'border-slate-200 hover:border-slate-300 cursor-pointer'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
+                        <Database className="w-3.5 h-3.5 text-sky-600" />
+                        Database Utuh (Sheet 9)
+                      </span>
+                      {pullPreview.hasRawBackup ? (
+                        <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-700">
+                          100% Akurat
+                        </span>
+                      ) : (
+                        <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-slate-200 text-slate-500">
+                          Tidak Ada
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-[11px] text-slate-500 mt-1">
+                      Memulihkan seluruh data lengkap termasuk seri, lintasan, hasil, berita acara, &amp; pengaturan KU.
+                    </p>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setPullMode('PARSE_SHEETS')}
+                    className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
+                      pullMode === 'PARSE_SHEETS'
+                        ? 'border-sky-500 bg-sky-50 ring-1 ring-sky-500'
+                        : 'border-slate-200 hover:border-slate-300'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
+                        <Table className="w-3.5 h-3.5 text-emerald-600" />
+                        Baca Tabel Sheet 1–8
+                      </span>
+                      <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-100 text-amber-800">
+                        Edit Manual
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-slate-500 mt-1">
+                      Membaca ulang langsung dari sel tabel lembar 1–8 (pilih ini jika Anda mengedit data langsung di Google Sheets).
+                    </p>
+                  </button>
+                </div>
+              </div>
+
+              {/* Comparison Summary Table */}
+              <div className="border border-slate-200 rounded-xl overflow-hidden">
+                <div className="bg-slate-50 px-4 py-2.5 border-b border-slate-200 text-xs font-bold text-slate-700">
+                  Perbandingan Data: Aplikasi Saat Ini vs Data Spreadsheet
+                </div>
+                <table className="w-full text-xs text-left">
+                  <thead>
+                    <tr className="border-b border-slate-100 text-[11px] uppercase text-slate-500 bg-white">
+                      <th className="py-2 px-4">Komponen Data</th>
+                      <th className="py-2 px-4">Aplikasi Saat Ini</th>
+                      <th className="py-2 px-4 text-sky-700">Akan Diterapkan (Spreadsheet)</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    <tr>
+                      <td className="py-2 px-4 font-medium text-slate-600">Nama Kejuaraan</td>
+                      <td className="py-2 px-4 text-slate-700 max-w-[180px] truncate">{championship.name}</td>
+                      <td className="py-2 px-4 font-bold text-sky-800 max-w-[200px] truncate">{resolvedPullDatabase.championship.name}</td>
+                    </tr>
+                    <tr>
+                      <td className="py-2 px-4 font-medium text-slate-600">Jumlah Klub</td>
+                      <td className="py-2 px-4 font-mono text-slate-700">{clubs.length}</td>
+                      <td className="py-2 px-4 font-mono font-bold text-sky-800">{resolvedPullDatabase.clubs.length}</td>
+                    </tr>
+                    <tr>
+                      <td className="py-2 px-4 font-medium text-slate-600">Jumlah Atlet</td>
+                      <td className="py-2 px-4 font-mono text-slate-700">{athletes.length}</td>
+                      <td className="py-2 px-4 font-mono font-bold text-sky-800">{resolvedPullDatabase.athletes.length}</td>
+                    </tr>
+                    <tr>
+                      <td className="py-2 px-4 font-medium text-slate-600">Nomor Lomba</td>
+                      <td className="py-2 px-4 font-mono text-slate-700">{events.length}</td>
+                      <td className="py-2 px-4 font-mono font-bold text-sky-800">{resolvedPullDatabase.events.length}</td>
+                    </tr>
+                    <tr>
+                      <td className="py-2 px-4 font-medium text-slate-600">Catatan Kasus / DQ</td>
+                      <td className="py-2 px-4 font-mono text-slate-700">{incidents.length}</td>
+                      <td className="py-2 px-4 font-mono font-bold text-sky-800">{resolvedPullDatabase.incidents.length}</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+
+              {/* Cloud Sync Option */}
+              <label className="flex items-start gap-2.5 p-3 rounded-xl bg-emerald-50 border border-emerald-200 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={syncCloudAfterPull}
+                  onChange={e => setSyncCloudAfterPull(e.target.checked)}
+                  className="mt-0.5 rounded border-emerald-400 text-emerald-600 focus:ring-emerald-500"
+                />
+                <div className="text-xs">
+                  <div className="font-bold text-emerald-900">
+                    Sinkronkan otomatis ke Cloud Realtime (Firebase)
+                  </div>
+                  <p className="text-[11px] text-emerald-700 mt-0.5">
+                    Data hasil tarikan akan langsung disebarkan secara real-time ke seluruh perangkat lain dan papan skor publik.
+                  </p>
+                </div>
+              </label>
+
+              {/* Warning Note */}
+              <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-[11px] text-amber-800 flex items-start gap-2">
+                <AlertCircle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                <span>
+                  Data di aplikasi saat ini akan diganti dengan data yang ditarik dari Spreadsheet di atas. Pastikan data pratinjau sudah benar sebelum melanjutkan.
+                </span>
+              </div>
+            </div>
+
+            {/* Modal Footer */}
+            <div className="px-6 py-4 bg-slate-50 border-t border-slate-200 flex items-center justify-end gap-2.5">
+              <button
+                type="button"
+                onClick={() => setPullPreview(null)}
+                disabled={isApplyingPull}
+                className="px-4 py-2 text-xs font-semibold rounded-lg bg-white border border-slate-300 hover:bg-slate-100 text-slate-700 cursor-pointer"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmApplyPull}
+                disabled={isApplyingPull}
+                className="px-4 py-2 text-xs font-bold rounded-lg bg-sky-600 hover:bg-sky-700 disabled:bg-sky-400 text-white shadow-xs inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                {isApplyingPull ? (
+                  <>
+                    <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                    <span>Menerapkan Data...</span>
+                  </>
+                ) : (
+                  <>
+                    <CheckCircle2 className="w-3.5 h-3.5" />
+                    <span>Terapkan Data ke Aplikasi</span>
+                  </>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

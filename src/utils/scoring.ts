@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { Athlete, BestSwimmer, Club, ClubMedalTally, Heat, LaneAllocation, SwimEvent } from '../types/swim';
+import { Athlete, BestSwimmer, Club, ClubMedalTally, CustomAgeGroupConfig, Heat, LaneAllocation, SwimEvent } from '../types/swim';
 
 export const STANDARD_POINTS_TABLE: number[] = [9, 7, 6, 5, 4, 3, 2, 1];
 
@@ -204,6 +204,7 @@ export function calculateBestSwimmers(
       clubName: club ? club.name : 'Independen',
       gender: athlete.gender,
       ageGroup: athlete.ageGroup,
+      age: athlete.age,
       gold: stats.gold,
       silver: stats.silver,
       bronze: stats.bronze,
@@ -225,4 +226,74 @@ export function calculateBestSwimmers(
   });
 
   return activeSwimmers;
+}
+
+/**
+ * Check if a BestSwimmer entry belongs to a selected Kelompok Umur (KU) filter code
+ */
+export function matchesSwimmerAgeGroup(
+  swimmer: { ageGroup: string; age?: number },
+  kuCode: string,
+  customAgeGroups: CustomAgeGroupConfig[]
+): boolean {
+  if (!kuCode || kuCode === 'ALL') return true;
+  const ag = customAgeGroups.find(a => a.code === kuCode);
+  if (ag) {
+    if (swimmer.ageGroup === kuCode) return true;
+    if (swimmer.age !== undefined && swimmer.age >= ag.minAge && swimmer.age <= ag.maxAge) return true;
+    return false;
+  }
+  return swimmer.ageGroup === kuCode;
+}
+
+/**
+ * Group Best Swimmers by Kelompok Umur (KU), ordered by age group minAge ascending
+ */
+export function groupBestSwimmersByAgeGroup(
+  bestSwimmers: BestSwimmer[],
+  customAgeGroups: CustomAgeGroupConfig[],
+  getAgeGroupLabel: (code: string, age?: number) => string
+): { code: string; label: string; swimmers: BestSwimmer[] }[] {
+  const activeCustom = customAgeGroups
+    .filter(ag => ag.isActive && ag.code !== 'OPEN')
+    .slice()
+    .sort((a, b) => a.minAge - b.minAge || a.maxAge - b.maxAge);
+
+  const groupsMap = new Map<string, { code: string; label: string; swimmers: BestSwimmer[] }>();
+
+  activeCustom.forEach(ag => {
+    groupsMap.set(ag.code, {
+      code: ag.code,
+      label: ag.label || ag.name,
+      swimmers: [],
+    });
+  });
+
+  bestSwimmers.forEach(swimmer => {
+    let targetGroup = groupsMap.get(swimmer.ageGroup);
+
+    if (!targetGroup && swimmer.age !== undefined) {
+      const matched = activeCustom.find(ag => swimmer.age! >= ag.minAge && swimmer.age! <= ag.maxAge);
+      if (matched) {
+        targetGroup = groupsMap.get(matched.code);
+      }
+    }
+
+    if (!targetGroup) {
+      const fallbackCode = swimmer.ageGroup || 'LAINNYA';
+      targetGroup = groupsMap.get(fallbackCode);
+      if (!targetGroup) {
+        targetGroup = {
+          code: fallbackCode,
+          label: getAgeGroupLabel(fallbackCode, swimmer.age),
+          swimmers: [],
+        };
+        groupsMap.set(fallbackCode, targetGroup);
+      }
+    }
+
+    targetGroup.swimmers.push(swimmer);
+  });
+
+  return Array.from(groupsMap.values()).filter(g => g.swimmers.length > 0);
 }

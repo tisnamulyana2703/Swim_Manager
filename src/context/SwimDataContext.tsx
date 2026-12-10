@@ -46,6 +46,7 @@ import {
   writeBatch,
   getDocs 
 } from 'firebase/firestore';
+import type { ChampionshipRawDatabase } from '../utils/spreadsheetExport';
 import { 
   db, 
   auth, 
@@ -98,11 +99,12 @@ interface SwimDataContextType {
   
   // Print Modal
   activePrintDoc: PrintDocumentType;
-  openPrintModal: (docType: PrintDocumentType, targetEventId?: string, targetClubId?: string) => void;
+  openPrintModal: (docType: PrintDocumentType, targetEventId?: string, targetClubId?: string, targetAgeGroup?: string) => void;
   closePrintModal: () => void;
   printTargetEventId: string | null;
   printTargetClubId: string | null;
   setPrintTargetClubId: (clubId: string | null) => void;
+  printTargetAgeGroup: string | null;
 
   // Data
   championship: ChampionshipInfo;
@@ -136,6 +138,9 @@ interface SwimDataContextType {
     birthDate: string;
     clubCode?: string;
     clubName?: string;
+    clubCity?: string;
+    clubCoach?: string;
+    clubContact?: string;
     eventNumbers?: number[];
     seedTimes?: Record<number, string>;
   }[]) => { count: number; newClubsCount: number };
@@ -201,12 +206,15 @@ interface SwimDataContextType {
   loginWithGoogle: () => Promise<void>;
   logoutGoogle: () => Promise<void>;
   syncAllToCloud: () => Promise<boolean>;
+  restoreFullDatabase: (data: ChampionshipRawDatabase, syncToCloud?: boolean) => Promise<boolean>;
 
   // Google Apps Script Spreadsheet Sync
   googleAppsScriptUrl: string;
   setGoogleAppsScriptUrl: (url: string) => void;
   lastSpreadsheetSync: string | null;
   setLastSpreadsheetSync: (time: string | null) => void;
+  lastSpreadsheetPull: string | null;
+  setLastSpreadsheetPull: (time: string | null) => void;
 }
 
 const SwimDataContext = createContext<SwimDataContextType | undefined>(undefined);
@@ -218,6 +226,7 @@ export const SwimDataProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const [activePrintDoc, setActivePrintDoc] = useState<PrintDocumentType>(null);
   const [printTargetEventId, setPrintTargetEventId] = useState<string | null>(null);
   const [printTargetClubId, setPrintTargetClubId] = useState<string | null>(null);
+  const [printTargetAgeGroup, setPrintTargetAgeGroup] = useState<string | null>(null);
 
   // Cloud & Firebase Realtime State
   const [currentUser, setCurrentUser] = useState<User | null>(null);
@@ -231,6 +240,9 @@ export const SwimDataProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const [lastSpreadsheetSync, setLastSpreadsheetSyncState] = useState<string | null>(() => {
     return localStorage.getItem(`${STORAGE_KEY}_last_gas_sync`) || null;
   });
+  const [lastSpreadsheetPull, setLastSpreadsheetPullState] = useState<string | null>(() => {
+    return localStorage.getItem(`${STORAGE_KEY}_last_gas_pull`) || null;
+  });
 
   const setGoogleAppsScriptUrl = (url: string) => {
     setGoogleAppsScriptUrlState(url);
@@ -243,6 +255,15 @@ export const SwimDataProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       localStorage.setItem(`${STORAGE_KEY}_last_gas_sync`, time);
     } else {
       localStorage.removeItem(`${STORAGE_KEY}_last_gas_sync`);
+    }
+  };
+
+  const setLastSpreadsheetPull = (time: string | null) => {
+    setLastSpreadsheetPullState(time);
+    if (time) {
+      localStorage.setItem(`${STORAGE_KEY}_last_gas_pull`, time);
+    } else {
+      localStorage.removeItem(`${STORAGE_KEY}_last_gas_pull`);
     }
   };
 
@@ -535,11 +556,16 @@ export const SwimDataProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     }).join(', ');
   };
 
-  const openPrintModal = (docType: PrintDocumentType, targetEventId?: string, targetClubId?: string) => {
+  const openPrintModal = (docType: PrintDocumentType, targetEventId?: string, targetClubId?: string, targetAgeGroup?: string) => {
     setActivePrintDoc(docType);
     setPrintTargetEventId(targetEventId || selectedEventId || events[0]?.id || null);
     if (targetClubId !== undefined) {
       setPrintTargetClubId(targetClubId || null);
+    }
+    if (targetAgeGroup !== undefined) {
+      setPrintTargetAgeGroup(targetAgeGroup || null);
+    } else if (docType !== 'best_swimmer') {
+      setPrintTargetAgeGroup(null);
     }
   };
 
@@ -547,6 +573,7 @@ export const SwimDataProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     setActivePrintDoc(null);
     setPrintTargetEventId(null);
     setPrintTargetClubId(null);
+    setPrintTargetAgeGroup(null);
   };
 
   const updateChampionship = (info: Partial<ChampionshipInfo>) => {
@@ -688,18 +715,28 @@ export const SwimDataProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     birthDate: string;
     clubCode?: string;
     clubName?: string;
+    clubCity?: string;
+    clubCoach?: string;
+    clubContact?: string;
     eventNumbers?: number[];
     seedTimes?: Record<number, string>;
   }[]) => {
     let newClubsCreated = 0;
     const currentClubs = [...clubs];
+    const touchedClubs: Club[] = [];
     const clubCodeMap = new Map<string, Club>();
     currentClubs.forEach(c => {
       clubCodeMap.set(c.code.toUpperCase(), c);
       clubCodeMap.set(c.name.toLowerCase(), c);
     });
 
-    const getOrCreateClub = (code?: string, name?: string): string => {
+    const getOrCreateClub = (
+      code?: string,
+      name?: string,
+      city?: string,
+      coach?: string,
+      contact?: string
+    ): string => {
       const cleanCode = (code || 'IND').toUpperCase().trim();
       const cleanName = (name || cleanCode).trim();
       
@@ -715,12 +752,13 @@ export const SwimDataProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         id: newClubId,
         code: cleanCode,
         name: cleanName,
-        city: 'Indonesia',
+        city: city?.trim() || 'Indonesia',
         province: 'Indonesia',
-        coach: '-',
-        contactNumber: '-',
+        coach: coach?.trim() || '-',
+        contactNumber: contact?.trim() || '-',
       };
       currentClubs.push(newClub);
+      touchedClubs.push(newClub);
       clubCodeMap.set(cleanCode, newClub);
       clubCodeMap.set(cleanName.toLowerCase(), newClub);
       newClubsCreated++;
@@ -729,11 +767,12 @@ export const SwimDataProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
     let athletesImported = 0;
     const currentAthletes = [...athletes];
+    const touchedAthletes: Athlete[] = [];
 
     newRows.forEach((row, idx) => {
       if (!row.name || !row.name.trim()) return;
 
-      const clubId = getOrCreateClub(row.clubCode, row.clubName);
+      const clubId = getOrCreateClub(row.clubCode, row.clubName, row.clubCity, row.clubCoach, row.clubContact);
       const birthDate = row.birthDate || '2010-01-01';
       const age = calculateAge(birthDate, championship.cutoffDate);
       const ageGroup = determineAgeGroup(age);
@@ -770,7 +809,7 @@ export const SwimDataProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           }
         });
 
-        currentAthletes[existingIdx] = {
+        const updatedAth: Athlete = {
           ...existing,
           regNumber: existing.regNumber || regNum,
           name: row.name.trim(),
@@ -781,6 +820,8 @@ export const SwimDataProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           ageGroup,
           registeredEvents: mergedEvents,
         };
+        currentAthletes[existingIdx] = updatedAth;
+        touchedAthletes.push(updatedAth);
       } else {
         const newAth: Athlete = {
           id: `ath-${Date.now()}-${idx}`,
@@ -795,6 +836,7 @@ export const SwimDataProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           registeredEvents,
         };
         currentAthletes.push(newAth);
+        touchedAthletes.push(newAth);
       }
 
       athletesImported++;
@@ -802,6 +844,15 @@ export const SwimDataProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
     setClubs(currentClubs);
     setAthletes(currentAthletes);
+
+    // Sync imported clubs and athletes to Firestore realtime
+    if (touchedClubs.length > 0 || touchedAthletes.length > 0) {
+      const ops: Array<{ type: 'set'; path: [string, string]; data: unknown }> = [
+        ...touchedClubs.map(c => ({ type: 'set' as const, path: ['clubs', c.id] as [string, string], data: c })),
+        ...touchedAthletes.map(a => ({ type: 'set' as const, path: ['athletes', a.id] as [string, string], data: a })),
+      ];
+      commitFirestoreOperations(ops).catch(err => console.warn('Firestore importBulkAthletes:', err));
+    }
 
     return { count: athletesImported, newClubsCount: newClubsCreated };
   };
@@ -1096,33 +1147,128 @@ export const SwimDataProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     }
   };
 
+  // Helper to commit Firestore batch writes/deletes safely in chunks (< 500 ops limit)
+  const commitFirestoreOperations = async (
+    ops: Array<{ type: 'set'; path: [string, string]; data: unknown } | { type: 'delete'; path: [string, string] }>
+  ) => {
+    const CHUNK_SIZE = 400;
+    for (let i = 0; i < ops.length; i += CHUNK_SIZE) {
+      const batch = writeBatch(db);
+      const chunk = ops.slice(i, i + CHUNK_SIZE);
+      chunk.forEach(op => {
+        const ref = doc(db, op.path[0], op.path[1]);
+        if (op.type === 'set') {
+          batch.set(ref, cleanForFirestore(op.data));
+        } else {
+          batch.delete(ref);
+        }
+      });
+      await batch.commit();
+    }
+  };
+
   const syncAllToCloud = async (): Promise<boolean> => {
     setIsSyncing(true);
     try {
-      const batch = writeBatch(db);
-      // Championship
-      batch.set(doc(db, 'championships', 'main'), cleanForFirestore(championship));
-      // Clubs
-      clubs.forEach(c => batch.set(doc(db, 'clubs', c.id), cleanForFirestore(c)));
-      // Athletes
-      athletes.forEach(a => batch.set(doc(db, 'athletes', a.id), cleanForFirestore(a)));
-      // Events
-      events.forEach(e => batch.set(doc(db, 'events', e.id), cleanForFirestore(e)));
-      // Incidents
-      incidents.forEach(inc => batch.set(doc(db, 'incidents', inc.id), cleanForFirestore(inc)));
-      // Minutes
-      batch.set(doc(db, 'officialMinutes', 'main'), cleanForFirestore(officialMinutes));
-      // Settings
-      batch.set(doc(db, 'settings', 'config'), cleanForFirestore({
-        customStrokes,
-        customAgeGroups,
-      }));
-      await batch.commit();
+      const ops: Array<{ type: 'set'; path: [string, string]; data: unknown } | { type: 'delete'; path: [string, string] }> = [
+        { type: 'set', path: ['championships', 'main'], data: championship },
+        ...clubs.map(c => ({ type: 'set' as const, path: ['clubs', c.id] as [string, string], data: c })),
+        ...athletes.map(a => ({ type: 'set' as const, path: ['athletes', a.id] as [string, string], data: a })),
+        ...events.map(e => ({ type: 'set' as const, path: ['events', e.id] as [string, string], data: e })),
+        ...incidents.map(inc => ({ type: 'set' as const, path: ['incidents', inc.id] as [string, string], data: inc })),
+        { type: 'set', path: ['officialMinutes', 'main'], data: officialMinutes },
+        { type: 'set', path: ['settings', 'config'], data: { customStrokes, customAgeGroups } },
+      ];
+      await commitFirestoreOperations(ops);
       setIsSyncing(false);
       return true;
     } catch (err) {
       setIsSyncing(false);
       console.warn('Firestore syncAllToCloud error:', err);
+      return false;
+    }
+  };
+
+  const restoreFullDatabase = async (
+    data: ChampionshipRawDatabase,
+    syncToCloud: boolean = true
+  ): Promise<boolean> => {
+    try {
+      const nextChampionship: ChampionshipInfo = {
+        ...INITIAL_CHAMPIONSHIP,
+        ...data.championship,
+      };
+      const nextClubs: Club[] = Array.isArray(data.clubs) ? data.clubs : [];
+      const nextAthletes: Athlete[] = Array.isArray(data.athletes) ? data.athletes : [];
+      const nextEvents: SwimEvent[] = Array.isArray(data.events)
+        ? [...data.events].sort((a, b) => a.eventNumber - b.eventNumber)
+        : [];
+      const nextIncidents: IncidentReport[] = Array.isArray(data.incidents) ? data.incidents : [];
+      const nextMinutes: OfficialMinutes = data.officialMinutes || INITIAL_OFFICIAL_MINUTES;
+      const nextStrokes: StrokeConfig[] =
+        Array.isArray(data.customStrokes) && data.customStrokes.length > 0 ? data.customStrokes : customStrokes;
+      const nextAgeGroups: CustomAgeGroupConfig[] =
+        Array.isArray(data.customAgeGroups) && data.customAgeGroups.length > 0 ? data.customAgeGroups : customAgeGroups;
+
+      // Update local React state immediately
+      setChampionship(nextChampionship);
+      setClubs(nextClubs);
+      setAthletes(nextAthletes);
+      setEvents(nextEvents);
+      setIncidents(nextIncidents);
+      setOfficialMinutes(nextMinutes);
+      setCustomStrokes(nextStrokes);
+      setCustomAgeGroups(nextAgeGroups);
+      if (nextEvents.length > 0) {
+        setSelectedEventId(nextEvents[0].id);
+      }
+
+      if (syncToCloud) {
+        setIsSyncing(true);
+        try {
+          const ops: Array<{ type: 'set'; path: [string, string]; data: unknown } | { type: 'delete'; path: [string, string] }> = [];
+
+          // Remove stale documents in Firestore collections so cloud matches pulled spreadsheet cleanly
+          const collectionsToPrune: Array<{ name: string; keepIds: Set<string> }> = [
+            { name: 'clubs', keepIds: new Set(nextClubs.map(c => c.id)) },
+            { name: 'athletes', keepIds: new Set(nextAthletes.map(a => a.id)) },
+            { name: 'events', keepIds: new Set(nextEvents.map(e => e.id)) },
+            { name: 'incidents', keepIds: new Set(nextIncidents.map(inc => inc.id)) },
+          ];
+
+          for (const col of collectionsToPrune) {
+            const snap = await getDocs(collection(db, col.name));
+            snap.forEach(docSnap => {
+              if (!col.keepIds.has(docSnap.id)) {
+                ops.push({ type: 'delete', path: [col.name, docSnap.id] });
+              }
+            });
+          }
+
+          // Upsert all restored documents
+          ops.push({ type: 'set', path: ['championships', 'main'], data: nextChampionship });
+          nextClubs.forEach(c => ops.push({ type: 'set', path: ['clubs', c.id], data: c }));
+          nextAthletes.forEach(a => ops.push({ type: 'set', path: ['athletes', a.id], data: a }));
+          nextEvents.forEach(e => ops.push({ type: 'set', path: ['events', e.id], data: e }));
+          nextIncidents.forEach(inc => ops.push({ type: 'set', path: ['incidents', inc.id], data: inc }));
+          ops.push({ type: 'set', path: ['officialMinutes', 'main'], data: nextMinutes });
+          ops.push({
+            type: 'set',
+            path: ['settings', 'config'],
+            data: { customStrokes: nextStrokes, customAgeGroups: nextAgeGroups },
+          });
+
+          await commitFirestoreOperations(ops);
+        } catch (cloudErr) {
+          console.warn('Firestore sync after restoreFullDatabase error:', cloudErr);
+        } finally {
+          setIsSyncing(false);
+        }
+      }
+
+      return true;
+    } catch (err) {
+      console.error('restoreFullDatabase error:', err);
       return false;
     }
   };
@@ -1240,6 +1386,7 @@ export const SwimDataProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         printTargetEventId,
         printTargetClubId,
         setPrintTargetClubId,
+        printTargetAgeGroup,
         championship,
         updateChampionship,
         clubs,
@@ -1290,10 +1437,13 @@ export const SwimDataProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         loginWithGoogle,
         logoutGoogle,
         syncAllToCloud,
+        restoreFullDatabase,
         googleAppsScriptUrl,
         setGoogleAppsScriptUrl,
         lastSpreadsheetSync,
         setLastSpreadsheetSync,
+        lastSpreadsheetPull,
+        setLastSpreadsheetPull,
       }}
     >
       {children}

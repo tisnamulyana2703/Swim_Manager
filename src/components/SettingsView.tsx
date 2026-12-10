@@ -1983,9 +1983,6 @@ export const SettingsView: React.FC = () => {
 
         {/* Mock Official Header */}
         <div className="border border-slate-200 rounded-xl p-5 bg-slate-50 text-center space-y-1">
-          <div className="text-xs font-bold tracking-widest uppercase text-slate-600">
-            {formData.organizer || 'PENGURUS BESAR AKUATIK INDONESIA'}
-          </div>
           <h2 className="text-base sm:text-lg font-black text-slate-900 uppercase tracking-tight">
             {formData.name || 'NAMA PERLOMBAAN RENANG'}
           </h2>

@@ -288,9 +288,6 @@ export const BukuAcaraView: React.FC = () => {
         
         {/* Document Official Header */}
         <div className="border-b-2 border-slate-900 pb-5 text-center">
-          <div className="text-xs font-extrabold uppercase tracking-widest text-sky-700 mb-1 font-mono">
-            {championship.organizer || 'PENGURUS BESAR AKUATIK INDONESIA'}
-          </div>
           <h2 className="text-xl sm:text-2xl font-black text-slate-950 uppercase tracking-tight">
             {championship.name}
           </h2>

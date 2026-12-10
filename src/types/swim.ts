@@ -256,6 +256,7 @@ export interface BestSwimmer {
   clubName: string;
   gender: Gender;
   ageGroup: AgeGroupCode;
+  age?: number;
   gold: number;
   silver: number;
   bronze: number;

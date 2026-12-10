@@ -8,12 +8,12 @@ import { useSwimData } from '../context/SwimDataContext';
 import { 
   STROKE_LABELS, 
   formatTimeDifference, 
-  formatAgeGroupLabel, 
   formatDateToDDMMYYYY, 
   formatDateToDDMMMMYYYY,
   formatChampionshipDateRange,
   getCategoryLetter 
 } from '../utils/timeUtils';
+import { groupBestSwimmersByAgeGroup, matchesSwimmerAgeGroup } from '../utils/scoring';
 import { Printer, X, Download, Filter, Sparkles, Edit3 } from 'lucide-react';
 import { SwimEvent } from '../types/swim';
 
@@ -24,6 +24,7 @@ export const PrintModal: React.FC = () => {
     closePrintModal, 
     printTargetEventId, 
     printTargetClubId,
+    printTargetAgeGroup,
     championship, 
     events, 
     athletes, 
@@ -33,14 +34,18 @@ export const PrintModal: React.FC = () => {
     officialMinutes, 
     clubMedalTally, 
     bestSwimmers,
+    customAgeGroups,
+    getAgeGroupLabel,
     getEventAgeGroupsLabel
   } = useSwimData();
 
   const [selectedClubId, setSelectedClubId] = useState<string>('ALL');
   const [selectedNomorEventId, setSelectedNomorEventId] = useState<string>('ALL');
-  const [contactName, setContactName] = useState<string>('Budi Gunawan');
-  const [contactEmail, setContactEmail] = useState<string>('Lembangswimmingclub0909@Gmail.Com');
-  const [contactPhone, setContactPhone] = useState<string>('0857-9411-2141');
+  const [bestSwimmerKUFilter, setBestSwimmerKUFilter] = useState<string>('ALL');
+  const [bestSwimmerGenderFilter, setBestSwimmerGenderFilter] = useState<'ALL' | 'MALE' | 'FEMALE'>('ALL');
+  const [contactName, setContactName] = useState<string>('Sekretariat Panitia Pelaksana');
+  const [contactEmail, setContactEmail] = useState<string>('');
+  const [contactPhone, setContactPhone] = useState<string>('');
   const [showEditContact, setShowEditContact] = useState<boolean>(false);
   const [pageOrientation, setPageOrientation] = useState<'landscape' | 'portrait'>('landscape');
   const [bukuAcaraSession, setBukuAcaraSession] = useState<string>('ALL');
@@ -65,6 +70,44 @@ export const PrintModal: React.FC = () => {
       return true;
     }).sort((a, b) => a.eventNumber - b.eventNumber);
   }, [events, bukuAcaraSession]);
+
+  const bestSwimmerKUOptions = useMemo(() => {
+    const activeCustom = customAgeGroups
+      .filter(ag => ag.isActive && ag.code !== 'OPEN')
+      .slice()
+      .sort((a, b) => a.minAge - b.minAge || a.maxAge - b.maxAge);
+
+    const options = activeCustom.map(ag => ({
+      code: ag.code,
+      label: ag.label || ag.name,
+      count: bestSwimmers.filter(s => matchesSwimmerAgeGroup(s, ag.code, customAgeGroups)).length,
+    }));
+
+    bestSwimmers.forEach(s => {
+      const covered = options.some(o => matchesSwimmerAgeGroup(s, o.code, customAgeGroups));
+      if (!covered && s.ageGroup) {
+        options.push({
+          code: s.ageGroup,
+          label: getAgeGroupLabel(s.ageGroup, s.age),
+          count: bestSwimmers.filter(bs => bs.ageGroup === s.ageGroup).length,
+        });
+      }
+    });
+
+    return options;
+  }, [customAgeGroups, bestSwimmers, getAgeGroupLabel]);
+
+  const filteredBestSwimmersForPrint = useMemo(() => {
+    return bestSwimmers.filter(swimmer => {
+      if (!matchesSwimmerAgeGroup(swimmer, bestSwimmerKUFilter, customAgeGroups)) return false;
+      if (bestSwimmerGenderFilter !== 'ALL' && swimmer.gender !== bestSwimmerGenderFilter) return false;
+      return true;
+    });
+  }, [bestSwimmers, bestSwimmerKUFilter, bestSwimmerGenderFilter, customAgeGroups]);
+
+  const groupedBestSwimmersForPrint = useMemo(() => {
+    return groupBestSwimmersByAgeGroup(filteredBestSwimmersForPrint, customAgeGroups, getAgeGroupLabel);
+  }, [filteredBestSwimmersForPrint, customAgeGroups, getAgeGroupLabel]);
 
   // Statistics of athletes and registered event entries for every club
   const clubEntryStats = useMemo(() => {
@@ -179,36 +222,31 @@ export const PrintModal: React.FC = () => {
         if (printTargetClubId) {
           setSelectedClubId(printTargetClubId);
         } else {
-          const lembang = clubs.find(c => c.id === 'club-8' || c.code === 'LEMBANG');
-          if (lembang) {
-            setSelectedClubId(lembang.id);
-          } else if (clubs.length > 0) {
-            setSelectedClubId(clubs[0].id);
-          }
+          setSelectedClubId('ALL');
         }
       }
     } else {
       setPageOrientation('portrait');
+      if (activePrintDoc === 'best_swimmer') {
+        setBestSwimmerKUFilter(printTargetAgeGroup || 'ALL');
+        setBestSwimmerGenderFilter('ALL');
+      }
     }
-  }, [activePrintDoc, printTargetEventId, printTargetClubId, clubs]);
+  }, [activePrintDoc, printTargetEventId, printTargetClubId, printTargetAgeGroup, clubs]);
 
   // Sync contact details when selectedClubId changes
   useEffect(() => {
-    if (selectedClubId === 'club-8' || selectedClubId === 'LEMBANG') {
-      setContactName('Budi Gunawan');
-      setContactEmail('Lembangswimmingclub0909@Gmail.Com');
-      setContactPhone('0857-9411-2141');
-    } else if (selectedClubId !== 'ALL') {
+    if (selectedClubId !== 'ALL') {
       const c = clubMap.get(selectedClubId);
       if (c) {
         setContactName(c.coach || 'Official Klub');
         setContactEmail(`${c.code.toLowerCase().replace(/[^a-z0-9]/g, '')}@gmail.com`);
-        setContactPhone(c.contactNumber || '0812-3456-7890');
+        setContactPhone(c.contactNumber || '-');
       }
     } else {
       setContactName('Sekretariat Panitia Pelaksana');
-      setContactEmail(`sekretariat.${championship.city.toLowerCase().replace(/\s+/g, '')}@akuatik.id`);
-      setContactPhone('0812-3456-7890');
+      setContactEmail(`sekretariat.${(championship.city || 'panitia').toLowerCase().replace(/\s+/g, '')}@akuatik.id`);
+      setContactPhone('-');
     }
   }, [selectedClubId, clubMap, championship]);
 
@@ -661,22 +699,6 @@ export const PrintModal: React.FC = () => {
 
                 <button
                   type="button"
-                  onClick={() => {
-                    const lembang = clubs.find(c => c.id === 'club-8' || c.code === 'LEMBANG');
-                    if (lembang) setSelectedClubId(lembang.id);
-                    setContactName('Budi Gunawan');
-                    setContactEmail('Lembangswimmingclub0909@Gmail.Com');
-                    setContactPhone('0857-9411-2141');
-                  }}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold rounded-lg shadow-xs transition-colors cursor-pointer"
-                  title="Terapkan contoh data Lembang Swimming Club sesuai referensi gambar"
-                >
-                  <Sparkles className="w-3 h-3 text-amber-200" />
-                  <span>Contoh Sesuai Gambar</span>
-                </button>
-
-                <button
-                  type="button"
                   onClick={() => setShowEditContact(!showEditContact)}
                   className="inline-flex items-center gap-1 px-2.5 py-1 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium rounded-lg transition-colors cursor-pointer"
                   title="Sesuaikan nama narahubung / coach, email, dan nomor telepon"
@@ -814,6 +836,40 @@ export const PrintModal: React.FC = () => {
               </>
             )}
 
+            {activePrintDoc === 'best_swimmer' && (
+              <>
+                <div className="flex items-center gap-1.5 bg-slate-800 rounded-lg px-2.5 py-1 text-xs">
+                  <Filter className="w-3.5 h-3.5 text-sky-400" />
+                  <span className="text-slate-400">Kelompok Umur:</span>
+                  <select
+                    value={bestSwimmerKUFilter}
+                    onChange={(e) => setBestSwimmerKUFilter(e.target.value)}
+                    className="bg-slate-700 text-white rounded px-2 py-0.5 text-xs font-semibold focus:outline-hidden max-w-[200px] truncate"
+                  >
+                    <option value="ALL">Semua Kelompok Umur ({bestSwimmers.length})</option>
+                    {bestSwimmerKUOptions.map(opt => (
+                      <option key={opt.code} value={opt.code}>
+                        {opt.label} ({opt.count})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="flex items-center gap-1.5 bg-slate-800 rounded-lg px-2.5 py-1 text-xs">
+                  <span className="text-slate-400">Gender:</span>
+                  <select
+                    value={bestSwimmerGenderFilter}
+                    onChange={(e) => setBestSwimmerGenderFilter(e.target.value as 'ALL' | 'MALE' | 'FEMALE')}
+                    className="bg-slate-700 text-white rounded px-2 py-0.5 text-xs font-semibold focus:outline-hidden"
+                  >
+                    <option value="ALL">Putra &amp; Putri</option>
+                    <option value="MALE">Putra</option>
+                    <option value="FEMALE">Putri</option>
+                  </select>
+                </div>
+              </>
+            )}
+
             <button
               onClick={handleTriggerPrint}
               className="flex items-center gap-1.5 px-3.5 py-1.5 bg-sky-500 hover:bg-sky-600 text-white text-xs font-bold rounded-lg shadow-xs transition-colors cursor-pointer"
@@ -896,6 +952,16 @@ export const PrintModal: React.FC = () => {
             🥇 Perolehan Medali
           </button>
           <button
+            onClick={() => openPrintModal('best_swimmer')}
+            className={`px-2.5 py-1 rounded-md font-semibold shrink-0 transition-colors cursor-pointer ${
+              activePrintDoc === 'best_swimmer'
+                ? 'bg-indigo-600 text-white shadow-xs'
+                : 'text-slate-300 hover:text-white hover:bg-slate-700'
+            }`}
+          >
+            🏆 Perenang Terbaik
+          </button>
+          <button
             onClick={() => openPrintModal('incident_report')}
             className={`px-2.5 py-1 rounded-md font-semibold shrink-0 transition-colors cursor-pointer ${
               activePrintDoc === 'incident_report'
@@ -948,9 +1014,6 @@ export const PrintModal: React.FC = () => {
           {/* Official Letterhead (KOP SURAT RESMI) - Hidden for entry_list, nomor_list, start_list, and buku_acara as they have dedicated official headers */}
           {activePrintDoc !== 'entry_list' && activePrintDoc !== 'nomor_list' && activePrintDoc !== 'start_list' && activePrintDoc !== 'start_list_all' && activePrintDoc !== 'buku_acara' && (
             <div className="border-b-2 border-slate-900 pb-4 text-center space-y-1">
-              <div className="text-xs font-bold tracking-widest uppercase text-slate-700">
-                {championship.organizer}
-              </div>
               <h1 className="text-lg font-black uppercase text-slate-900 tracking-tight">
                 {championship.name}
               </h1>
@@ -1213,9 +1276,6 @@ export const PrintModal: React.FC = () => {
             <div className="space-y-6 print:space-y-4 font-sans text-black">
               {/* Official Header */}
               <div className="text-center pb-2 border-b-2 border-black">
-                <div className="text-[11px] font-bold tracking-widest uppercase text-black font-sans">
-                  {championship.organizer}
-                </div>
                 <h1 className="text-lg sm:text-xl font-black uppercase text-black tracking-tight font-sans mt-0.5">
                   {championship.name}
                 </h1>
@@ -1338,9 +1398,6 @@ export const PrintModal: React.FC = () => {
             <div className="space-y-6 print:space-y-4 font-sans text-black">
               {/* Official Meet Header */}
               <div className="text-center pb-2 border-b-2 border-black">
-                <div className="text-[11px] font-bold tracking-widest uppercase text-black font-sans">
-                  {championship.organizer}
-                </div>
                 <h1 className="text-lg sm:text-xl font-black uppercase text-black tracking-tight font-sans mt-0.5">
                   {championship.name}
                 </h1>
@@ -1459,9 +1516,6 @@ export const PrintModal: React.FC = () => {
             <div className="space-y-6 print:space-y-4 font-sans text-black">
               {/* Official Meet Header */}
               <div className="text-center pb-2 border-b-2 border-black">
-                <div className="text-[11px] font-bold tracking-widest uppercase text-black font-sans">
-                  {championship.organizer}
-                </div>
                 <h1 className="text-lg sm:text-xl font-black uppercase text-black tracking-tight font-sans mt-0.5">
                   {championship.name}
                 </h1>
@@ -1689,49 +1743,100 @@ export const PrintModal: React.FC = () => {
           {/* DOCUMENT 4: BEST SWIMMERS (PERENANG TERBAIK) */}
           {activePrintDoc === 'best_swimmer' && (
             <div className="space-y-6">
-              <div className="border-b border-slate-300 pb-2 text-center">
+              <div className="border-b-2 border-slate-900 pb-2.5 text-center">
                 <div className="text-xs font-bold uppercase text-slate-500">DAFTAR ATLET TERBAIK (BEST SWIMMERS)</div>
-                <h2 className="text-base font-extrabold text-slate-900">
-                  PENGHARGAAN ATLET TERBAIK PER KELOMPOK USIA & GENDER
+                <h2 className="text-base font-extrabold text-slate-900 uppercase">
+                  REKAPITULASI PERENANG TERBAIK BERDASARKAN KELOMPOK UMUR
                 </h2>
+                <div className="text-xs font-semibold text-slate-700 mt-1">
+                  {bestSwimmerKUFilter === 'ALL'
+                    ? 'Semua Kelompok Umur'
+                    : `Kelompok Umur: ${bestSwimmerKUOptions.find(o => o.code === bestSwimmerKUFilter)?.label || getAgeGroupLabel(bestSwimmerKUFilter)}`}
+                  {bestSwimmerGenderFilter !== 'ALL' && (
+                    <span> &bull; Kategori {bestSwimmerGenderFilter === 'MALE' ? 'Putra' : 'Putri'}</span>
+                  )}
+                </div>
               </div>
 
-              <table className="w-full text-left text-xs border border-slate-300">
-                <thead className="bg-slate-100 border-b border-slate-300 font-bold text-slate-700 text-[11px]">
-                  <tr>
-                    <th className="py-2 px-3 border-r">Kelompok Usia</th>
-                    <th className="py-2 px-2 text-center border-r">Gender</th>
-                    <th className="py-2 px-3 border-r">Nama Perenang</th>
-                    <th className="py-2 px-3 border-r">Klub</th>
-                    <th className="py-2 px-2 text-center border-r">Emas</th>
-                    <th className="py-2 px-2 text-center border-r">Perak</th>
-                    <th className="py-2 px-2 text-center border-r">Perunggu</th>
-                    <th className="py-2 px-2 text-center border-r">Rekor Pecah</th>
-                    <th className="py-2 px-3 text-right font-bold text-sky-800">Total Skor</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-200">
-                  {bestSwimmers.map((swimmer, idx) => (
-                    <tr key={idx} className="hover:bg-slate-50">
-                      <td className="py-2 px-3 font-semibold text-slate-900 border-r">
-                        {formatAgeGroupLabel(swimmer.ageGroup)}
-                      </td>
-                      <td className="py-2 px-2 text-center text-slate-600 border-r">
-                        {swimmer.gender === 'MALE' ? 'Putra' : 'Putri'}
-                      </td>
-                      <td className="py-2 px-3 font-bold text-slate-900 border-r">{swimmer.athleteName}</td>
-                      <td className="py-2 px-3 text-slate-700 border-r">{swimmer.clubName}</td>
-                      <td className="py-2 px-2 text-center font-mono font-bold text-amber-600 border-r">{swimmer.gold}</td>
-                      <td className="py-2 px-2 text-center font-mono font-bold text-slate-500 border-r">{swimmer.silver}</td>
-                      <td className="py-2 px-2 text-center font-mono font-bold text-amber-700 border-r">{swimmer.bronze}</td>
-                      <td className="py-2 px-2 text-center font-mono font-bold text-indigo-600 border-r">
-                        {swimmer.recordsBroken > 0 ? `${swimmer.recordsBroken} Rekor` : '-'}
-                      </td>
-                      <td className="py-2 px-3 text-right font-mono font-extrabold text-sky-700">{swimmer.totalPoints}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+              {groupedBestSwimmersForPrint.length === 0 ? (
+                <div className="py-10 text-center border border-dashed border-slate-300 rounded-lg text-xs text-slate-500">
+                  Belum ada data perenang terbaik yang memenuhi filter kelompok umur/gender ini.
+                </div>
+              ) : (
+                <div className="space-y-6">
+                  {groupedBestSwimmersForPrint.map((group) => {
+                    const topMale = group.swimmers.find(s => s.gender === 'MALE');
+                    const topFemale = group.swimmers.find(s => s.gender === 'FEMALE');
+                    return (
+                      <div key={group.code} className="break-inside-avoid border border-slate-300 rounded-md overflow-hidden">
+                        <div className="bg-slate-100 px-3 py-2 border-b border-slate-300 flex flex-wrap items-center justify-between gap-2">
+                          <div>
+                            <div className="text-xs font-extrabold text-slate-900 uppercase">
+                              {group.label}
+                            </div>
+                            <div className="text-[11px] text-slate-600">
+                              {group.swimmers.length} Perenang Peraih Poin / Medali
+                            </div>
+                          </div>
+                          <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                            {topMale && (
+                              <span className="px-2 py-0.5 rounded bg-sky-100 text-sky-900 border border-sky-200 font-semibold">
+                                Terbaik Putra: <span className="font-bold">{topMale.athleteName}</span> ({topMale.gold}E {topMale.silver}P {topMale.bronze}Pr • {topMale.totalPoints} Poin)
+                              </span>
+                            )}
+                            {topFemale && (
+                              <span className="px-2 py-0.5 rounded bg-rose-100 text-rose-900 border border-rose-200 font-semibold">
+                                Terbaik Putri: <span className="font-bold">{topFemale.athleteName}</span> ({topFemale.gold}E {topFemale.silver}P {topFemale.bronze}Pr • {topFemale.totalPoints} Poin)
+                              </span>
+                            )}
+                          </div>
+                        </div>
+
+                        <table className="w-full text-left text-xs">
+                          <thead className="bg-slate-50 border-b border-slate-300 font-bold text-slate-700 text-[11px]">
+                            <tr>
+                              <th className="py-1.5 px-2 text-center border-r w-12">Rank</th>
+                              <th className="py-1.5 px-3 border-r">Nama Perenang</th>
+                              <th className="py-1.5 px-2 text-center border-r">Gender</th>
+                              <th className="py-1.5 px-3 border-r">Kelompok Umur</th>
+                              <th className="py-1.5 px-3 border-r">Klub</th>
+                              <th className="py-1.5 px-2 text-center border-r">Emas</th>
+                              <th className="py-1.5 px-2 text-center border-r">Perak</th>
+                              <th className="py-1.5 px-2 text-center border-r">Perunggu</th>
+                              <th className="py-1.5 px-2 text-center border-r">Rekor</th>
+                              <th className="py-1.5 px-3 text-right font-bold text-sky-800">Total Skor</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-slate-200">
+                            {group.swimmers.map((swimmer, idx) => (
+                              <tr key={swimmer.athleteId || idx} className={idx === 0 ? 'bg-amber-50/40' : ''}>
+                                <td className="py-1.5 px-2 text-center font-mono font-bold text-slate-800 border-r">
+                                  #{idx + 1}
+                                </td>
+                                <td className="py-1.5 px-3 font-bold text-slate-900 border-r">{swimmer.athleteName}</td>
+                                <td className="py-1.5 px-2 text-center text-slate-600 border-r">
+                                  {swimmer.gender === 'MALE' ? 'Putra' : 'Putri'}
+                                </td>
+                                <td className="py-1.5 px-3 text-slate-700 border-r">
+                                  {getAgeGroupLabel(swimmer.ageGroup, swimmer.age)}
+                                </td>
+                                <td className="py-1.5 px-3 text-slate-700 border-r">{swimmer.clubName}</td>
+                                <td className="py-1.5 px-2 text-center font-mono font-bold text-amber-600 border-r">{swimmer.gold}</td>
+                                <td className="py-1.5 px-2 text-center font-mono font-bold text-slate-500 border-r">{swimmer.silver}</td>
+                                <td className="py-1.5 px-2 text-center font-mono font-bold text-amber-700 border-r">{swimmer.bronze}</td>
+                                <td className="py-1.5 px-2 text-center font-mono font-bold text-indigo-600 border-r">
+                                  {swimmer.recordsBroken > 0 ? `${swimmer.recordsBroken} Rekor` : '-'}
+                                </td>
+                                <td className="py-1.5 px-3 text-right font-mono font-extrabold text-sky-700">{swimmer.totalPoints}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
             </div>
           )}
 

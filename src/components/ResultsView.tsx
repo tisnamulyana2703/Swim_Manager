@@ -3,19 +3,19 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { useSwimData } from '../context/SwimDataContext';
 import { LaneAllocation } from '../types/swim';
 import { STROKE_LABELS, formatTimeDifference } from '../utils/timeUtils';
+import { groupBestSwimmersByAgeGroup, matchesSwimmerAgeGroup } from '../utils/scoring';
 import { 
   Trophy, 
   Award, 
   Printer, 
   Sparkles, 
   Medal, 
-  Flag, 
-  Users, 
-  ArrowUpRight 
+  Filter,
+  Users
 } from 'lucide-react';
 
 export const ResultsView: React.FC = () => {
@@ -23,6 +23,8 @@ export const ResultsView: React.FC = () => {
     events, 
     athletes, 
     clubs, 
+    customAgeGroups,
+    getAgeGroupLabel,
     selectedEventId, 
     setSelectedEventId, 
     clubMedalTally, 
@@ -31,7 +33,47 @@ export const ResultsView: React.FC = () => {
   } = useSwimData();
 
   const [activeTab, setActiveTab] = useState<'event_results' | 'medal_tally' | 'best_swimmer'>('event_results');
+  const [bestSwimmerKUFilter, setBestSwimmerKUFilter] = useState<string>('ALL');
+  const [bestSwimmerGenderFilter, setBestSwimmerGenderFilter] = useState<'ALL' | 'MALE' | 'FEMALE'>('ALL');
   const currentEvent = events.find(e => e.id === selectedEventId) || events[0];
+
+  const kuFilterOptions = useMemo(() => {
+    const activeCustom = customAgeGroups
+      .filter(ag => ag.isActive && ag.code !== 'OPEN')
+      .slice()
+      .sort((a, b) => a.minAge - b.minAge || a.maxAge - b.maxAge);
+
+    const options = activeCustom.map(ag => ({
+      code: ag.code,
+      label: ag.label || ag.name,
+      count: bestSwimmers.filter(s => matchesSwimmerAgeGroup(s, ag.code, customAgeGroups)).length,
+    }));
+
+    bestSwimmers.forEach(s => {
+      const covered = options.some(o => matchesSwimmerAgeGroup(s, o.code, customAgeGroups));
+      if (!covered && s.ageGroup) {
+        options.push({
+          code: s.ageGroup,
+          label: getAgeGroupLabel(s.ageGroup, s.age),
+          count: bestSwimmers.filter(bs => bs.ageGroup === s.ageGroup).length,
+        });
+      }
+    });
+
+    return options;
+  }, [customAgeGroups, bestSwimmers, getAgeGroupLabel]);
+
+  const filteredBestSwimmers = useMemo(() => {
+    return bestSwimmers.filter(swimmer => {
+      if (!matchesSwimmerAgeGroup(swimmer, bestSwimmerKUFilter, customAgeGroups)) return false;
+      if (bestSwimmerGenderFilter !== 'ALL' && swimmer.gender !== bestSwimmerGenderFilter) return false;
+      return true;
+    });
+  }, [bestSwimmers, bestSwimmerKUFilter, bestSwimmerGenderFilter, customAgeGroups]);
+
+  const groupedBestSwimmers = useMemo(() => {
+    return groupBestSwimmersByAgeGroup(filteredBestSwimmers, customAgeGroups, getAgeGroupLabel);
+  }, [filteredBestSwimmers, customAgeGroups, getAgeGroupLabel]);
 
   const athleteMap = new Map(athletes.map(a => [a.id, a]));
   const clubMap = new Map(clubs.map(c => [c.id, c]));
@@ -103,7 +145,7 @@ export const ResultsView: React.FC = () => {
             onClick={() => {
               if (activeTab === 'event_results') openPrintModal('result_sheet', currentEvent?.id);
               else if (activeTab === 'medal_tally') openPrintModal('medal_tally');
-              else openPrintModal('best_swimmer');
+              else openPrintModal('best_swimmer', undefined, undefined, bestSwimmerKUFilter);
             }}
             className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold rounded-lg shadow-xs transition-colors cursor-pointer"
           >
@@ -409,67 +451,181 @@ export const ResultsView: React.FC = () => {
         </div>
       )}
 
-      {/* TAB 3: Best Swimmers */}
+      {/* TAB 3: Best Swimmers (Per Kelompok Umur) */}
       {activeTab === 'best_swimmer' && (
         <div className="space-y-4">
-          <div className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-xs">
-            <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse text-xs">
-                <thead>
-                  <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold uppercase tracking-wider text-[11px]">
-                    <th className="py-3 px-4 w-16">Peringkat</th>
-                    <th className="py-3 px-4">Nama Atlet</th>
-                    <th className="py-3 px-4">Gender</th>
-                    <th className="py-3 px-4">Kelompok Umur</th>
-                    <th className="py-3 px-4">Asal Klub</th>
-                    <th className="py-3 px-4 font-mono text-center text-amber-600 font-bold">Emas</th>
-                    <th className="py-3 px-4 font-mono text-center text-slate-600 font-bold">Perak</th>
-                    <th className="py-3 px-4 font-mono text-center text-orange-600 font-bold">Perunggu</th>
-                    <th className="py-3 px-4 font-mono text-center">Rekor Baru</th>
-                    <th className="py-3 px-4 font-mono text-right font-bold text-sky-700">Total Poin</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {bestSwimmers.map((swimmer, idx) => (
-                    <tr key={swimmer.athleteId} className="hover:bg-slate-50/70 transition-colors">
-                      <td className="py-3.5 px-4 font-mono font-bold text-slate-900 text-sm">
-                        #{idx + 1}
-                      </td>
-                      <td className="py-3.5 px-4 font-semibold text-slate-900">
-                        {swimmer.athleteName}
-                      </td>
-                      <td className="py-3.5 px-4">
-                        <span className={swimmer.gender === 'MALE' ? 'text-sky-700 font-medium' : 'text-pink-700 font-medium'}>
-                          {swimmer.gender === 'MALE' ? 'Putra' : 'Putri'}
-                        </span>
-                      </td>
-                      <td className="py-3.5 px-4 font-semibold text-slate-700">
-                        {swimmer.ageGroup.replace('_', ' ')}
-                      </td>
-                      <td className="py-3.5 px-4 text-slate-800">
-                        {swimmer.clubName}
-                      </td>
-                      <td className="py-3.5 px-4 font-mono text-center font-bold text-amber-600 tabular-nums">
-                        {swimmer.gold}
-                      </td>
-                      <td className="py-3.5 px-4 font-mono text-center font-bold text-slate-600 tabular-nums">
-                        {swimmer.silver}
-                      </td>
-                      <td className="py-3.5 px-4 font-mono text-center font-bold text-orange-600 tabular-nums">
-                        {swimmer.bronze}
-                      </td>
-                      <td className="py-3.5 px-4 font-mono text-center text-amber-700 font-bold tabular-nums">
-                        {swimmer.recordsBroken > 0 ? `${swimmer.recordsBroken} Rekor` : '-'}
-                      </td>
-                      <td className="py-3.5 px-4 font-mono text-right font-extrabold text-sky-700 text-sm tabular-nums">
-                        {swimmer.totalPoints}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+          {/* Age Group & Gender Filter Bar */}
+          <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <div className="w-8 h-8 rounded-lg bg-amber-50 border border-amber-200 flex items-center justify-center text-amber-600 shrink-0">
+                <Filter className="w-4 h-4" />
+              </div>
+              <div>
+                <h2 className="text-xs sm:text-sm font-bold text-slate-900">
+                  Filter Rekapitulasi Perenang Terbaik Berdasarkan Kelompok Umur
+                </h2>
+                <p className="text-[11px] text-slate-500">
+                  Peringkat perenang terbaik dihitung di dalam masing-masing Kelompok Umur (Emas → Perak → Perunggu → Total Poin)
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <select
+                value={bestSwimmerKUFilter}
+                onChange={e => setBestSwimmerKUFilter(e.target.value)}
+                aria-label="Filter Kelompok Umur Perenang Terbaik"
+                className="px-3 py-1.5 text-xs font-semibold bg-white border border-slate-300 rounded-lg focus:outline-hidden focus:border-sky-500 text-slate-800"
+              >
+                <option value="ALL">Semua Kelompok Umur ({bestSwimmers.length} Atlet)</option>
+                {kuFilterOptions.map(opt => (
+                  <option key={opt.code} value={opt.code}>
+                    {opt.label} ({opt.count} Atlet)
+                  </option>
+                ))}
+              </select>
+
+              <select
+                value={bestSwimmerGenderFilter}
+                onChange={e => setBestSwimmerGenderFilter(e.target.value as 'ALL' | 'MALE' | 'FEMALE')}
+                aria-label="Filter Gender Perenang Terbaik"
+                className="px-3 py-1.5 text-xs font-semibold bg-white border border-slate-300 rounded-lg focus:outline-hidden focus:border-sky-500 text-slate-800"
+              >
+                <option value="ALL">Semua Gender</option>
+                <option value="MALE">Putra (PA)</option>
+                <option value="FEMALE">Putri (PI)</option>
+              </select>
+
+              {(bestSwimmerKUFilter !== 'ALL' || bestSwimmerGenderFilter !== 'ALL') && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setBestSwimmerKUFilter('ALL');
+                    setBestSwimmerGenderFilter('ALL');
+                  }}
+                  className="px-2.5 py-1.5 text-xs font-semibold text-slate-600 hover:text-slate-900 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors cursor-pointer"
+                >
+                  Reset Filter
+                </button>
+              )}
             </div>
           </div>
+
+          {groupedBestSwimmers.length === 0 ? (
+            <div className="bg-white rounded-xl border border-slate-200 p-10 text-center text-slate-500 shadow-xs space-y-1.5">
+              <Users className="w-8 h-8 text-slate-300 mx-auto" />
+              <div className="text-sm font-bold text-slate-700">
+                Belum ada data Perenang Terbaik untuk filter ini
+              </div>
+              <p className="text-xs text-slate-400">
+                Pastikan hasil perlombaan telah diinput dan disimpan pada Kelompok Umur yang dipilih.
+              </p>
+            </div>
+          ) : (
+            <div className="space-y-5">
+              {groupedBestSwimmers.map(group => {
+                const topMale = group.swimmers.find(s => s.gender === 'MALE');
+                const topFemale = group.swimmers.find(s => s.gender === 'FEMALE');
+
+                return (
+                  <div key={group.code} className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-xs">
+                    {/* Group Header */}
+                    <div className="px-4 py-3 bg-slate-50 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <Trophy className="w-4 h-4 text-amber-500" />
+                        <h3 className="text-xs sm:text-sm font-bold text-slate-900">
+                          Kelompok Umur: {group.label}
+                        </h3>
+                        <span className="text-[11px] font-mono font-semibold text-slate-500">
+                          ({group.swimmers.length} Perenang)
+                        </span>
+                      </div>
+
+                      {/* Top Male & Top Female Spotlight */}
+                      <div className="flex flex-wrap items-center gap-3 text-[11px]">
+                        {topMale && bestSwimmerGenderFilter !== 'FEMALE' && (
+                          <div className="flex items-center gap-1.5 bg-sky-50 border border-sky-200 text-sky-900 px-2.5 py-1 rounded-lg">
+                            <span className="font-bold text-sky-700">Terbaik PA:</span>
+                            <span className="font-bold">{topMale.athleteName}</span>
+                            <span className="font-mono text-sky-700">({topMale.gold}E · {topMale.totalPoints} Poin)</span>
+                          </div>
+                        )}
+                        {topFemale && bestSwimmerGenderFilter !== 'MALE' && (
+                          <div className="flex items-center gap-1.5 bg-pink-50 border border-pink-200 text-pink-900 px-2.5 py-1 rounded-lg">
+                            <span className="font-bold text-pink-700">Terbaik PI:</span>
+                            <span className="font-bold">{topFemale.athleteName}</span>
+                            <span className="font-mono text-pink-700">({topFemale.gold}E · {topFemale.totalPoints} Poin)</span>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-left border-collapse text-xs">
+                        <thead>
+                          <tr className="bg-slate-50/60 border-b border-slate-200 text-slate-600 font-semibold uppercase tracking-wider text-[11px]">
+                            <th className="py-3 px-4 w-20">Peringkat</th>
+                            <th className="py-3 px-4">Nama Atlet</th>
+                            <th className="py-3 px-4">Gender</th>
+                            <th className="py-3 px-4">Kelompok Umur</th>
+                            <th className="py-3 px-4">Asal Klub</th>
+                            <th className="py-3 px-4 font-mono text-center text-amber-600 font-bold">Emas</th>
+                            <th className="py-3 px-4 font-mono text-center text-slate-600 font-bold">Perak</th>
+                            <th className="py-3 px-4 font-mono text-center text-orange-600 font-bold">Perunggu</th>
+                            <th className="py-3 px-4 font-mono text-center">Rekor Baru</th>
+                            <th className="py-3 px-4 font-mono text-right font-bold text-sky-700">Total Poin</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100">
+                          {group.swimmers.map((swimmer, idx) => (
+                            <tr
+                              key={swimmer.athleteId}
+                              className={`hover:bg-slate-50/70 transition-colors ${idx === 0 ? 'bg-amber-50/30' : ''}`}
+                            >
+                              <td className="py-3.5 px-4 font-mono font-bold text-sm">
+                                <span className={idx === 0 ? 'text-amber-600 font-extrabold' : 'text-slate-900'}>
+                                  #{idx + 1}
+                                </span>
+                              </td>
+                              <td className="py-3.5 px-4 font-semibold text-slate-900">
+                                {swimmer.athleteName}
+                              </td>
+                              <td className="py-3.5 px-4">
+                                <span className={swimmer.gender === 'MALE' ? 'text-sky-700 font-medium' : 'text-pink-700 font-medium'}>
+                                  {swimmer.gender === 'MALE' ? 'Putra' : 'Putri'}
+                                </span>
+                              </td>
+                              <td className="py-3.5 px-4 font-semibold text-slate-700">
+                                {getAgeGroupLabel(swimmer.ageGroup, swimmer.age)}
+                              </td>
+                              <td className="py-3.5 px-4 text-slate-800">
+                                {swimmer.clubName}
+                              </td>
+                              <td className="py-3.5 px-4 font-mono text-center font-bold text-amber-600 tabular-nums">
+                                {swimmer.gold}
+                              </td>
+                              <td className="py-3.5 px-4 font-mono text-center font-bold text-slate-600 tabular-nums">
+                                {swimmer.silver}
+                              </td>
+                              <td className="py-3.5 px-4 font-mono text-center font-bold text-orange-600 tabular-nums">
+                                {swimmer.bronze}
+                              </td>
+                              <td className="py-3.5 px-4 font-mono text-center text-amber-700 font-bold tabular-nums">
+                                {swimmer.recordsBroken > 0 ? `${swimmer.recordsBroken} Rekor` : '-'}
+                              </td>
+                              <td className="py-3.5 px-4 font-mono text-right font-extrabold text-sky-700 text-sm tabular-nums">
+                                {swimmer.totalPoints}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </div>
       )}
     </div>

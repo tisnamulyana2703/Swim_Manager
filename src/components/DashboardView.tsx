@@ -485,80 +485,9 @@ export const DashboardView: React.FC = () => {
       {/* 4. Bottom Grid: Medal Leaderboard, Incidents Alert, Officials & Print Hub */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
         
-        {/* Left Column (2 spans): Medal Leaderboard & Recent Infractions */}
+        {/* Left Column (2 spans): Recent Infractions & Record Breakers */}
         <div className="lg:col-span-2 space-y-6">
           
-          {/* Top 5 Clubs Medal Standings */}
-          <div className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-2xs">
-            <div className="p-4 border-b border-slate-200 flex items-center justify-between bg-slate-50/60">
-              <div className="flex items-center gap-2">
-                <Trophy className="w-4 h-4 text-amber-500" />
-                <h3 className="text-sm font-bold text-slate-900">
-                  Klasemen Perolehan Medali Kontingen (Top 5)
-                </h3>
-              </div>
-              <button
-                onClick={() => setActiveTab('results')}
-                className="text-xs font-semibold text-sky-600 hover:text-sky-700 hover:underline flex items-center gap-1 cursor-pointer"
-              >
-                <span>Lihat Selengkapnya</span>
-                <ChevronRight className="w-3.5 h-3.5" />
-              </button>
-            </div>
-
-            <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse text-xs">
-                <thead>
-                  <tr className="bg-slate-100/70 border-b border-slate-200 text-slate-600 font-semibold uppercase text-[10px] tracking-wider">
-                    <th className="py-2.5 px-3 w-12 text-center">Rank</th>
-                    <th className="py-2.5 px-3">Nama Klub / Kontingen</th>
-                    <th className="py-2.5 px-3 w-16 text-center text-amber-600 font-bold">🥇 Emas</th>
-                    <th className="py-2.5 px-3 w-16 text-center text-slate-500 font-bold">🥈 Perak</th>
-                    <th className="py-2.5 px-3 w-16 text-center text-amber-700 font-bold">🥉 Prg</th>
-                    <th className="py-2.5 px-3 w-16 text-center font-bold">Total</th>
-                    <th className="py-2.5 px-3 w-16 text-center font-bold text-sky-700">Poin</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {topClubs.length === 0 ? (
-                    <tr>
-                      <td colSpan={7} className="py-6 text-center text-slate-400">
-                        Belum ada nomor yang diselesaikan untuk perhitungan medali.
-                      </td>
-                    </tr>
-                  ) : (
-                    topClubs.map((club, idx) => (
-                      <tr key={club.clubId} className="hover:bg-slate-50/80">
-                        <td className="py-2.5 px-3 text-center font-bold font-mono text-slate-700">
-                          {idx + 1}
-                        </td>
-                        <td className="py-2.5 px-3">
-                          <span className="font-bold text-slate-900">{club.clubName}</span>
-                          <span className="text-[11px] text-slate-400 ml-2">({club.city})</span>
-                        </td>
-                        <td className="py-2.5 px-3 text-center font-mono font-bold text-amber-600">
-                          {club.gold}
-                        </td>
-                        <td className="py-2.5 px-3 text-center font-mono font-bold text-slate-600">
-                          {club.silver}
-                        </td>
-                        <td className="py-2.5 px-3 text-center font-mono font-bold text-amber-800">
-                          {club.bronze}
-                        </td>
-                        <td className="py-2.5 px-3 text-center font-mono font-extrabold text-slate-900">
-                          {club.totalMedals}
-                        </td>
-                        <td className="py-2.5 px-3 text-center font-mono font-extrabold text-sky-700">
-                          {club.points}
-                        </td>
-                      </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </div>
-
           {/* Recent Infractions & DQ Alerts */}
           <div className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-2xs">
             <div className="p-4 border-b border-slate-200 flex items-center justify-between bg-rose-50/40">
