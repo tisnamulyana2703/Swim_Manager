@@ -355,17 +355,20 @@ export const PrintModal: React.FC = () => {
       return true;
     });
 
-    // Sort athletes: if ALL clubs, group by club first, then by register number / name
+    // Sort athletes: if ALL clubs, group by club first (A-Z), then sort by Name (Sesuai akte kelahiran) A-Z
     const sorted = [...filtered].sort((a, b) => {
       if (selectedClubId === 'ALL') {
-        const clubA = (clubMap.get(a.clubId)?.name || '').toLowerCase();
-        const clubB = (clubMap.get(b.clubId)?.name || '').toLowerCase();
-        if (clubA !== clubB) return clubA.localeCompare(clubB);
+        const clubA = (clubMap.get(a.clubId)?.name || 'INDEPENDEN').trim();
+        const clubB = (clubMap.get(b.clubId)?.name || 'INDEPENDEN').trim();
+        const clubCmp = clubA.localeCompare(clubB, 'id', { sensitivity: 'base' });
+        if (clubCmp !== 0) return clubCmp;
+        if (a.clubId !== b.clubId) return a.clubId.localeCompare(b.clubId);
       }
+      const nameCmp = (a.name || '').trim().localeCompare((b.name || '').trim(), 'id', { sensitivity: 'base' });
+      if (nameCmp !== 0) return nameCmp;
       const numA = parseInt((a.regNumber || '').replace(/\D/g, ''), 10) || 0;
       const numB = parseInt((b.regNumber || '').replace(/\D/g, ''), 10) || 0;
-      if (numA && numB && numA !== numB) return numA - numB;
-      return a.name.localeCompare(b.name);
+      return numA - numB;
     });
 
     sorted.forEach((ath, idx) => {
@@ -376,7 +379,12 @@ export const PrintModal: React.FC = () => {
       const dateParts = getDateParts(ath.birthDate, ath.age);
 
       if (ath.registeredEvents && ath.registeredEvents.length > 0) {
-        ath.registeredEvents.forEach(reg => {
+        const sortedRegs = [...ath.registeredEvents].sort((r1, r2) => {
+          const ev1 = eventMap.get(r1.eventId)?.eventNumber ?? 999999;
+          const ev2 = eventMap.get(r2.eventId)?.eventNumber ?? 999999;
+          return ev1 - ev2;
+        });
+        sortedRegs.forEach(reg => {
           const ev = eventMap.get(reg.eventId);
           const eventNo = ev ? ev.eventNumber : '-';
           const eventTitle = getEventIndonesianTitle(ev, ath.gender, ku);
@@ -1220,31 +1228,6 @@ export const PrintModal: React.FC = () => {
                       </tr>
                     )}
                   </tbody>
-
-                  {/* Table Footer with Exact Total Nomor Lomba */}
-                  {entryListRows.length > 0 && (
-                    <tfoot>
-                      {selectedClubId !== 'ALL' ? (
-                        <tr className="bg-white font-bold border-t border-black text-black">
-                          <td colSpan={9} className="border border-black px-2 py-1.5 text-center font-bold text-black uppercase text-[11px]">
-                            JUMLAH TOTAL NOMOR LOMBA YANG DIIKUTI ({clubMap.get(selectedClubId)?.name || 'KLUB'}):
-                          </td>
-                          <td colSpan={3} className="border border-black px-2 py-1.5 text-center font-bold text-red-600 text-[11px]">
-                            {clubEntryStats.map.get(selectedClubId)?.totalNomorLomba || entryListRows.length} NOMOR LOMBA ({clubEntryStats.map.get(selectedClubId)?.totalAthletes || 0} ATLET)
-                          </td>
-                        </tr>
-                      ) : (
-                        <tr className="bg-white font-bold border-t border-black text-black">
-                          <td colSpan={9} className="border border-black px-2 py-1.5 text-center font-bold text-black uppercase text-[11px]">
-                            JUMLAH TOTAL NOMOR LOMBA YANG DIIKUTI:
-                          </td>
-                          <td colSpan={3} className="border border-black px-2 py-1.5 text-center font-bold text-red-600 text-[11px]">
-                            {clubEntryStats.grandTotals.totalNomorLomba} NOMOR LOMBA ({clubEntryStats.grandTotals.totalAthletes} ATLET)
-                          </td>
-                        </tr>
-                      )}
-                    </tfoot>
-                  )}
                 </table>
               </div>
 

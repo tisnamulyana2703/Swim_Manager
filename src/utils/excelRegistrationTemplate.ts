@@ -7,6 +7,7 @@ import XLSXStyle from 'xlsx-js-style';
 import * as XLSX from 'xlsx';
 import { ChampionshipInfo, Club, CustomAgeGroupConfig, Gender, SwimEvent } from '../types/swim';
 import {
+  AGE_GROUPS,
   calculateAge,
   determineAgeGroup,
   getCategoryLetter,
@@ -36,6 +37,15 @@ export interface MatrixClubMetadata {
   email: string;
 }
 
+export interface UnmatchedEventDetail {
+  label: string;
+  colLabel: string;
+  rawValue: string;
+  seedTime: string;
+  reason: string;
+  suggestedEventNumbers: number[];
+}
+
 export interface MatrixParsedAthlete {
   no: string;
   name: string;
@@ -52,8 +62,10 @@ export interface MatrixParsedAthlete {
   kuLetter: string;
   eventNumbers: number[];
   seedTimes: Record<number, string>;
+  eventSources?: Record<number, { colLabel: string; rawValue: string }>;
   markedLabels: string[];
   unmatchedLabels: string[];
+  unmatchedDetails?: UnmatchedEventDetail[];
 }
 
 export interface MatrixParseResult {
@@ -274,6 +286,10 @@ export function buildMatrixColumnsFromEvents(
       strokeCode: string;
       strokeLabel: string;
       kuSet: Set<string>;
+      maleKuSet: Set<string>;
+      femaleKuSet: Set<string>;
+      hasMale: boolean;
+      hasFemale: boolean;
       eventNumbers: number[];
       genders: Set<Gender>;
       firstOrder: number;
@@ -293,6 +309,10 @@ export function buildMatrixColumnsFromEvents(
         strokeCode: ev.stroke,
         strokeLabel,
         kuSet: new Set<string>(),
+        maleKuSet: new Set<string>(),
+        femaleKuSet: new Set<string>(),
+        hasMale: false,
+        hasFemale: false,
         eventNumbers: [],
         genders: new Set<Gender>(),
         firstOrder: idx,
@@ -305,45 +325,66 @@ export function buildMatrixColumnsFromEvents(
     }
     entry.genders.add(ev.gender);
 
+    const addLabels = (target: Set<string>, labels: string[]) => {
+      labels.forEach(l => target.add(l));
+    };
+
     const codes = getEventAgeGroupCodes(ev);
+    const resolvedLabels: string[] = [];
     if (codes.length === 0 || codes.includes('OPEN')) {
       if (activeNonOpenKUs.length > 0) {
-        activeNonOpenKUs.forEach(ag => {
-          entry!.kuSet.add(formatCompactKULabel(ag.code, customAgeGroups));
-        });
+        activeNonOpenKUs.forEach(ag => resolvedLabels.push(formatCompactKULabel(ag.code, customAgeGroups)));
       } else {
-        defaultOrder.forEach(l => entry!.kuSet.add(l));
+        defaultOrder.forEach(l => resolvedLabels.push(l));
       }
     } else {
       codes.forEach(c => {
         const label = formatCompactKULabel(c, customAgeGroups);
-        if (label && label !== '-') {
-          entry!.kuSet.add(label);
-        }
+        if (label && label !== '-') resolvedLabels.push(label);
       });
     }
+
+    addLabels(entry.kuSet, resolvedLabels);
+    const normGender = normalizeEventGender(ev.gender);
+    if (normGender === 'MALE' || normGender === 'MIXED') {
+      entry.hasMale = true;
+      addLabels(entry.maleKuSet, resolvedLabels);
+    }
+    if (normGender === 'FEMALE' || normGender === 'MIXED') {
+      entry.hasFemale = true;
+      addLabels(entry.femaleKuSet, resolvedLabels);
+    }
   });
+
+  const sortKUs = (set: Set<string>) =>
+    Array.from(set).sort((a, b) => {
+      const ra = kuRankMap.get(a.toUpperCase());
+      const rb = kuRankMap.get(b.toUpperCase());
+      if (ra !== undefined && rb !== undefined) return ra - rb;
+      if (ra !== undefined) return -1;
+      if (rb !== undefined) return 1;
+      const ia = defaultOrder.indexOf(a.toUpperCase());
+      const ib = defaultOrder.indexOf(b.toUpperCase());
+      if (ia !== -1 && ib !== -1) return ia - ib;
+      return a.localeCompare(b);
+    });
 
   return Array.from(groupMap.values())
     .sort((a, b) => a.distance - b.distance || a.firstOrder - b.firstOrder)
     .map(item => {
-      const sortedKUs = Array.from(item.kuSet).sort((a, b) => {
-        const ra = kuRankMap.get(a.toUpperCase());
-        const rb = kuRankMap.get(b.toUpperCase());
-        if (ra !== undefined && rb !== undefined) return ra - rb;
-        if (ra !== undefined) return -1;
-        if (rb !== undefined) return 1;
-        const ia = defaultOrder.indexOf(a.toUpperCase());
-        const ib = defaultOrder.indexOf(b.toUpperCase());
-        if (ia !== -1 && ib !== -1) return ia - ib;
-        return a.localeCompare(b);
-      });
+      const allStr = sortKUs(item.kuSet).join(',');
+      const maleStr = sortKUs(item.maleKuSet).join(',');
+      const femaleStr = sortKUs(item.femaleKuSet).join(',');
+      const allowedKUs =
+        item.hasMale && item.hasFemale && maleStr !== femaleStr
+          ? `PA:${maleStr || '-'} / PI:${femaleStr || '-'}`
+          : allStr || 'OPEN';
 
       return {
         distance: item.distance,
         strokeCode: item.strokeCode,
         strokeLabel: item.strokeLabel,
-        allowedKUs: sortedKUs.length > 0 ? sortedKUs.join(',') : 'OPEN',
+        allowedKUs,
         eventNumbers: item.eventNumbers.sort((a, b) => a - b),
         genders: Array.from(item.genders),
       };
@@ -784,36 +825,391 @@ export function downloadMatrixRegistrationTemplate(params: {
 }
 
 /**
- * Parse a cell value in an event matrix column: returns null if unmarked, or seedTime string ("00:00.00" or parsed time)
+ * Remove standard and invisible Unicode whitespace characters (NBSP, zero-width spaces, BOM, etc.)
  */
-function parseMatrixEventMark(raw: unknown): string | null {
-  if (raw === null || raw === undefined) return null;
-  const str = String(raw).trim();
-  if (!str) return null;
-
-  const lower = str.toLowerCase();
-  if (lower === '0' || lower === '-' || lower === 'no' || lower === 'tidak' || lower === 'false') {
-    return null;
-  }
-
-  // Check if user wrote an actual seed time like 00:25.40, 1:05.20, or 25.40 / 25,40
-  const normalizedTime = str.replace(',', '.');
-  if (/^\d{1,2}:\d{2}\.\d{1,2}$/.test(normalizedTime)) {
-    const [min, rest] = normalizedTime.split(':');
-    return `${min.padStart(2, '0')}:${rest.padEnd(5, '0')}`;
-  }
-  if (/^\d{1,2}\.\d{2}$/.test(normalizedTime)) {
-    return `00:${normalizedTime.padStart(5, '0')}`;
-  }
-
-  // Otherwise any mark (1, X, ✓, v, ya, nt, etc.) registers the athlete with NT (00:00.00)
-  return '00:00.00';
+function stripInvisibleChars(str: string): string {
+  return str
+    .replace(/[\u00A0\u1680\u180E\u2000-\u200F\u2028-\u202F\u205F\u2060\u3000\uFEFF]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
 }
 
 /**
- * Match a matrix column (distance + strokeLabel) with an athlete's gender, age & KU against active championship events
+ * Returns true if a normalized text string represents a zero time (e.g., 00:00, 0:00.00, 00:00:00)
  */
-function findMatchingEvent(
+function isZeroTimeText(str: string): boolean {
+  const s = str.replace(',', '.').trim();
+  return /^0{1,2}:00(?::00)?(?:[.:]0+)?$/.test(s) || /^0+(?:\.0+)?$/.test(s);
+}
+
+/**
+ * Formats total seconds into MM:SS.ss
+ */
+function formatSecondsToSeedTime(totalSeconds: number): string | null {
+  if (!isFinite(totalSeconds) || totalSeconds <= 0) return null;
+  const totalCs = Math.round(totalSeconds * 100);
+  if (totalCs <= 0) return null;
+  const mins = Math.floor(totalCs / 6000);
+  const secs = Math.floor((totalCs % 6000) / 100);
+  const cs = totalCs % 100;
+  return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}.${String(cs).padStart(2, '0')}`;
+}
+
+/**
+ * Parse a cell value or XLSX CellObject in an event matrix column.
+ * Returns null if unmarked/blank/zero/placeholder/error, or normalized seedTime string ("00:00.00" for NT or "MM:SS.ss").
+ */
+function parseMatrixEventMark(raw: unknown, cell?: XLSX.CellObject): string | null {
+  // Ignore blank cells and Excel error cells (#N/A, #VALUE!, #REF!, etc.)
+  if (cell) {
+    if (cell.t === 'z' || cell.t === 'e') return null;
+    if (cell.t === 'b') return cell.v === true ? '00:00.00' : null;
+    if (cell.t === 'd') return null;
+  }
+
+  // Handle numeric Excel cells carefully (including Excel time serial fractions like 00:50.21)
+  if (cell && cell.t === 'n' && typeof cell.v === 'number') {
+    const num = cell.v;
+    if (!isFinite(num) || num <= 0) return null;
+
+    // Standard checkbox number "1" means register with NT
+    if (Math.abs(num - 1) < 1e-9) {
+      return '00:00.00';
+    }
+
+    // Check formatted text if available (e.g., "00:50.21" or "0:00:00")
+    const formatted = cell.w ? stripInvisibleChars(String(cell.w)) : '';
+    if (formatted) {
+      if (isZeroTimeText(formatted)) return null;
+      const fromFormatted = parseSeedTimeString(formatted);
+      if (fromFormatted) return fromFormatted;
+    }
+
+    // Fractional Excel day serial (0 < num < 1) stored as Excel time format
+    if (num > 0 && num < 1) {
+      // Only treat as time if formatted with ':' or clearly a sub-10-minute swim time (> 1s)
+      const totalSeconds = num * 86400;
+      if ((formatted && formatted.includes(':')) || (totalSeconds >= 5 && totalSeconds <= 1800)) {
+        return formatSecondsToSeedTime(totalSeconds);
+      }
+      return null;
+    }
+
+    // Positive numeric seconds entered directly (e.g. 36.22 or 50.2)
+    if (num >= 5 && num <= 1800) {
+      return formatSecondsToSeedTime(num);
+    }
+
+    return null;
+  }
+
+  const candidateRaw = cell && cell.v !== undefined ? cell.v : raw;
+  if (candidateRaw === null || candidateRaw === undefined || candidateRaw === false) return null;
+  if (candidateRaw === true) return '00:00.00';
+
+  if (typeof candidateRaw === 'number') {
+    if (!isFinite(candidateRaw) || candidateRaw <= 0) return null;
+    if (Math.abs(candidateRaw - 1) < 1e-9) return '00:00.00';
+    if (candidateRaw > 0 && candidateRaw < 1) {
+      const totalSeconds = candidateRaw * 86400;
+      return totalSeconds >= 5 && totalSeconds <= 1800 ? formatSecondsToSeedTime(totalSeconds) : null;
+    }
+    return candidateRaw >= 5 && candidateRaw <= 1800 ? formatSecondsToSeedTime(candidateRaw) : null;
+  }
+
+  const str = stripInvisibleChars(String(candidateRaw));
+  if (!str) return null;
+
+  const lower = str.toLowerCase();
+
+  // Reject dashes, punctuation placeholders, and negative/empty markers
+  if (/^[-–—−_./\\~?:;,|()]+$/.test(str)) return null;
+  if (isZeroTimeText(str)) return null;
+  if (
+    /^(0|no|n|tidak|tdk|bukan|batal|kosong|none|null|nil|n\/a|na|n\.a\.?|false|skip|tbd|off|tidak ikut|tidak ada|#n\/a|#value!|#ref!|#div\/0!|#name\?|#num!)$/.test(
+      lower
+    )
+  ) {
+    return null;
+  }
+
+  // Try parsing valid seed time strings
+  const parsedTime = parseSeedTimeString(str);
+  if (parsedTime) return parsedTime;
+
+  // Accept ONLY explicit registration marks for NT (00:00.00)
+  const explicitMarkRegex = /^(1|x+|✓|✔|☑|√|v|y|ya|yes|ikut|ok|ada|daftar|hadir|nt|n\.t\.?|no\s*time|notime|●|•|\*|p|i)$/i;
+  if (explicitMarkRegex.test(str)) {
+    return '00:00.00';
+  }
+
+  return null;
+}
+
+function parseSeedTimeString(str: string): string | null {
+  const normalized = stripInvisibleChars(str).replace(',', '.');
+  if (!normalized || isZeroTimeText(normalized)) return null;
+
+  // Format: MM:SS.ss or M:SS.s
+  const mmssCs = normalized.match(/^(\d{1,2}):(\d{2})\.(\d{1,2})$/);
+  if (mmssCs) {
+    const mins = parseInt(mmssCs[1], 10);
+    const secs = parseInt(mmssCs[2], 10);
+    const cs = parseInt(mmssCs[3].padEnd(2, '0'), 10);
+    if (mins === 0 && secs === 0 && cs === 0) return null;
+    if (secs >= 60) return null;
+    return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}.${String(cs).padStart(2, '0')}`;
+  }
+
+  // Format: HH:MM:SS.ss or 00:50:21 (Indonesian Excel entry for MM:SS.cs)
+  const hms = normalized.match(/^(\d{1,2}):(\d{2}):(\d{1,2})(?:\.(\d{1,2}))?$/);
+  if (hms) {
+    const a = parseInt(hms[1], 10);
+    const b = parseInt(hms[2], 10);
+    const c = parseInt(hms[3], 10);
+    const frac = hms[4] ? parseInt(hms[4].padEnd(2, '0'), 10) : null;
+    if (a === 0 && b === 0 && c === 0 && !frac) return null;
+    // If fractional centiseconds provided (HH:MM:SS.ss)
+    if (frac !== null && a === 0 && b < 60 && c < 60) {
+      return `${String(b).padStart(2, '0')}:${String(c).padStart(2, '0')}.${String(frac).padStart(2, '0')}`;
+    }
+    // If formatted as 00:50:21 (a===0 and c is centiseconds) treat as MM:SS.cs
+    if (a === 0 && b > 0 && b < 60) {
+      return `00:${String(b).padStart(2, '0')}.${String(c).padStart(2, '0')}`;
+    }
+    if (b < 60 && c < 60) {
+      const totalMins = a * 60 + b;
+      return `${String(totalMins).padStart(2, '0')}:${String(c).padStart(2, '0')}.00`;
+    }
+    return null;
+  }
+
+  // Format: MM:SS (e.g. 0:50 or 1:05)
+  const mmss = normalized.match(/^(\d{1,2}):(\d{2})$/);
+  if (mmss) {
+    const mins = parseInt(mmss[1], 10);
+    const secs = parseInt(mmss[2], 10);
+    if (mins === 0 && secs === 0) return null;
+    if (secs >= 60) return null;
+    return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}.00`;
+  }
+
+  // Format: SS.ss or SS.s (e.g. 36.22 or 50.2)
+  const ssCs = normalized.match(/^(\d{1,2})\.(\d{1,2})$/);
+  if (ssCs) {
+    const val = parseFloat(normalized);
+    if (!isFinite(val) || val <= 0) return null;
+    if (Math.abs(val - 1) < 1e-9) return '00:00.00';
+    if (val < 5) return null;
+    const secs = parseInt(ssCs[1], 10);
+    const cs = parseInt(ssCs[2].padEnd(2, '0'), 10);
+    return formatSecondsToSeedTime(secs + cs / 100);
+  }
+
+  return null;
+}
+
+/**
+ * Returns true if a header cell text clearly belongs to metadata/summary columns rather than a swim event
+ */
+function isNonEventHeaderText(text: string): boolean {
+  const u = stripInvisibleChars(text).toUpperCase();
+  if (!u) return true;
+  if (
+    /^(NO|NO\.|NAMA|NAMA ATLET|NAMA PESERTA|NAMA PERENANG|PA\s*\/?\s*PI|JK|GENDER|JENIS KELAMIN|TGL|BLN|THN|TANGGAL|TANGGAL LAHIR|FASE|KELAS|FASE\s*\/\s*KELAS|KELAS\s*\/\s*FASE|JUMLAH|TOTAL|SUBTOTAL|KU|KELOMPOK USIA|KELOMPOK UMUR|UMUR|USIA|KETERANGAN|CATATAN|BIAYA|HARGA|WA|NO\.?\s*WA|WHATSAPP|EMAIL|HP|TELP|NO\.?\s*HP|DAERAH|KOTA|KLUB|CLUB|SEKOLAH|PERKUMPULAN)$/.test(
+      u
+    )
+  ) {
+    return true;
+  }
+  if (/^JARAK\s*\d*\s*M?$/.test(u) || /^\d+\s*M$/.test(u)) return true;
+  return false;
+}
+
+/**
+ * Normalize event gender string from any source (app, Firestore, spreadsheet import)
+ */
+function normalizeEventGender(raw?: string | null): 'MALE' | 'FEMALE' | 'MIXED' {
+  const u = stripInvisibleChars(String(raw || '')).toUpperCase();
+  if (u === 'MIXED' || u.includes('CAMPUR') || u.includes('MIX')) return 'MIXED';
+  if (u === 'FEMALE' || u === 'PUTRI' || u === 'PI' || u === 'P' || u.includes('PEREMPUAN') || u.includes('WANITA')) {
+    return 'FEMALE';
+  }
+  return 'MALE';
+}
+
+const KU_LETTERS_ORDER = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I'];
+
+function expandKULetterRange(startLetter: string, endLetter: string): string[] {
+  const i1 = KU_LETTERS_ORDER.indexOf(startLetter.toUpperCase());
+  const i2 = KU_LETTERS_ORDER.indexOf(endLetter.toUpperCase());
+  if (i1 === -1 || i2 === -1) return [];
+  const [lo, hi] = i1 <= i2 ? [i1, i2] : [i2, i1];
+  return KU_LETTERS_ORDER.slice(lo, hi + 1);
+}
+
+/**
+ * Extract KU letters, open flag, and explicit age ranges from an event title or ageGroup string
+ * e.g. "50 M GAYA DADA PUTRA KU F,G,H,I" -> letters: {F,G,H,I}
+ *      "50 M GAYA BEBAS PUTRA E-I" -> letters: {E,F,G,H,I}
+ *      "50 M GAYA BEBAS PUTRA 14+" -> ageRanges: [[14,99]]
+ */
+function extractKUInfoFromText(text?: string | null): {
+  letters: Set<string>;
+  ageRanges: Array<[number, number]>;
+  isOpen: boolean;
+} {
+  const letters = new Set<string>();
+  const ageRanges: Array<[number, number]> = [];
+  const raw = stripInvisibleChars(String(text || '')).toUpperCase();
+  if (!raw) return { letters, ageRanges, isOpen: false };
+
+  const isOpen = /\b(OPEN|TERBUKA|SEMUA\s+USIA|ALL\s+AGES?)\b/.test(raw);
+
+  // Explicit range after KU / KAT / KATEGORI or standalone comma-separated letter lists
+  const kuSectionMatches = raw.matchAll(
+    /(?:\bKU\b|\bKAT\.?|\bKATEGORI\b)\s*[:.]?\s*([A-I](?:\s*(?:[-–—,/&+]|S\/D)\s*[A-I])*)/g
+  );
+  for (const m of kuSectionMatches) {
+    const seg = m[1];
+    const rangeM = seg.match(/^([A-I])\s*(?:[-–—]|S\/D)\s*([A-I])$/);
+    if (rangeM) {
+      expandKULetterRange(rangeM[1], rangeM[2]).forEach(l => letters.add(l));
+    } else {
+      seg.split(/[\s,/&+]+/).forEach(tok => {
+        if (/^[A-I]$/.test(tok)) letters.add(tok);
+      });
+    }
+  }
+
+  // Standalone comma / ampersand / slash / "dan" separated KU sequences anywhere in title, e.g. "E, F, G, H, I"
+  const listMatches = raw.matchAll(/\b([A-I](?:\s*(?:,|&|\/|\bDAN\b)\s*[A-I])+)\b/g);
+  for (const m of listMatches) {
+    m[1].split(/[,&/]|\bDAN\b/).forEach(tok => {
+      const t = tok.trim();
+      if (/^[A-I]$/.test(t)) letters.add(t);
+    });
+  }
+
+  // Standalone hyphen letter range like "F-I" or "G-I" (excluding common words)
+  const hyphenMatches = raw.matchAll(/(?:^|[\s(,])([A-I])\s*[-–—]\s*([A-I])(?=$|[\s),])/g);
+  for (const m of hyphenMatches) {
+    expandKULetterRange(m[1], m[2]).forEach(l => letters.add(l));
+  }
+
+  // Explicit age ranges like "14+", "≥14", "14-15", "12 - 18"
+  const plusMatches = raw.matchAll(/(?:≥|>=|USIA\s*)?(\d{1,2})\s*(?:\+|KE\s*ATAS|ABOVE)/g);
+  for (const m of plusMatches) {
+    const min = parseInt(m[1], 10);
+    if (!isNaN(min) && min >= 0 && min <= 99) ageRanges.push([min, 99]);
+  }
+  const underMatches = raw.matchAll(/(?:≤|<=|<)\s*(\d{1,2})/g);
+  for (const m of underMatches) {
+    const max = parseInt(m[1], 10);
+    if (!isNaN(max) && max >= 0 && max <= 99) ageRanges.push([0, max]);
+  }
+  const betweenMatches = raw.matchAll(/\b(\d{1,2})\s*[-–—]\s*(\d{1,2})\s*(?:THN|TAHUN)?\b/g);
+  for (const m of betweenMatches) {
+    const a = parseInt(m[1], 10);
+    const b = parseInt(m[2], 10);
+    if (!isNaN(a) && !isNaN(b) && a <= 25 && b <= 99 && a <= b) ageRanges.push([a, b]);
+  }
+
+  return { letters, ageRanges, isOpen };
+}
+
+/**
+ * Evaluate whether a SwimEvent matches an athlete's age / KU (checking codes, customAgeGroups, standard AGE_GROUPS, and title)
+ */
+function checkEventKUMatch(
+  ev: SwimEvent,
+  athleteAge: number,
+  athleteAgeGroupCode: string,
+  kuLetter: string,
+  customAgeGroups: CustomAgeGroupConfig[]
+): { matchType: 'EXACT' | 'OPEN' | 'NONE'; availableLabel: string } {
+  const evCodes = getEventAgeGroupCodes(ev);
+  const titleInfo = extractKUInfoFromText(ev.title);
+  const normalizedKULetter = kuLetter.toUpperCase().trim();
+
+  const evLetters = new Set<string>();
+  const evCompactLabels = new Set<string>();
+
+  let isOpenEvent = evCodes.length === 0 || titleInfo.isOpen;
+  let matchesAgeOrCode = false;
+
+  evCodes.forEach(rawCode => {
+    const code = stripInvisibleChars(rawCode).toUpperCase();
+    if (!code) return;
+    if (code === 'OPEN' || code.includes('TERBUKA') || code.includes('SEMUA')) {
+      isOpenEvent = true;
+      return;
+    }
+
+    if (code === athleteAgeGroupCode.toUpperCase()) {
+      matchesAgeOrCode = true;
+    }
+
+    // Check letter / compact label
+    const letter = getCategoryLetter(code);
+    if (letter && letter !== '-') evLetters.add(letter.toUpperCase());
+    if (/^[A-I]$/.test(code)) evLetters.add(code);
+
+    const compact = formatCompactKULabel(code, customAgeGroups).toUpperCase();
+    if (compact && compact !== '-') evCompactLabels.add(compact);
+
+    // Check customAgeGroups min/max
+    const customAg = customAgeGroups.find(a => a.code.toUpperCase() === code || a.name.toUpperCase() === code);
+    if (customAg && athleteAge >= customAg.minAge && athleteAge <= customAg.maxAge) {
+      matchesAgeOrCode = true;
+    }
+
+    // Check built-in standard AGE_GROUPS min/max (covers AGE_14_ABOVE, AGE_14, KU_II, SENIOR, etc.)
+    const stdAg = AGE_GROUPS.find(a => a.code.toUpperCase() === code);
+    if (stdAg && athleteAge >= stdAg.minAge && athleteAge <= stdAg.maxAge) {
+      matchesAgeOrCode = true;
+    }
+
+    // Check range / letter list inside code string itself (e.g. "F-I" or "F,G,H,I")
+    const codeInfo = extractKUInfoFromText(code);
+    if (codeInfo.isOpen) isOpenEvent = true;
+    codeInfo.letters.forEach(l => evLetters.add(l));
+    codeInfo.ageRanges.forEach(([min, max]) => {
+      if (athleteAge >= min && athleteAge <= max) matchesAgeOrCode = true;
+    });
+  });
+
+  // Also check KU letters and age ranges embedded inside event title
+  titleInfo.letters.forEach(l => evLetters.add(l));
+  titleInfo.ageRanges.forEach(([min, max]) => {
+    if (athleteAge >= min && athleteAge <= max) matchesAgeOrCode = true;
+  });
+
+  if (
+    matchesAgeOrCode ||
+    (normalizedKULetter && normalizedKULetter !== '-' && evLetters.has(normalizedKULetter)) ||
+    (normalizedKULetter && normalizedKULetter !== '-' && evCompactLabels.has(normalizedKULetter))
+  ) {
+    return { matchType: 'EXACT', availableLabel: '' };
+  }
+
+  if (isOpenEvent) {
+    return { matchType: 'OPEN', availableLabel: 'Terbuka' };
+  }
+
+  const labelTokens = Array.from(evLetters).sort();
+  const fallbackLabel =
+    labelTokens.length > 0
+      ? labelTokens.join(', ')
+      : evCodes.map(c => formatCompactKULabel(c, customAgeGroups)).filter(Boolean).join(', ') || '-';
+  return { matchType: 'NONE', availableLabel: fallbackLabel };
+}
+
+/**
+ * Match a matrix column (distance + strokeLabel) with an athlete's gender, age & KU against active championship events,
+ * returning both the matched event (if any) and diagnostic info explaining why a marked cell didn't match.
+ */
+function findMatchingEventWithDiagnostic(
   events: SwimEvent[],
   distance: number,
   strokeLabel: string,
@@ -823,67 +1219,80 @@ function findMatchingEvent(
   kuLetter: string,
   getStrokeLabel: (code: string) => string,
   customAgeGroups: CustomAgeGroupConfig[] = []
-): SwimEvent | undefined {
+): { matched?: SwimEvent; reason?: string; suggestedEventNumbers: number[] } {
   const colNorm = normalizeStrokeText(strokeLabel);
   const colSig = getStrokeSignature(colNorm);
 
-  // Filter by distance and gender compatibility first
-  const candidates = events.filter(ev => {
-    if (distance > 0 && ev.distance !== distance) return false;
-    if (ev.gender !== 'MIXED' && ev.gender !== gender) return false;
-    return true;
-  });
+  const labelDisplay = `${distance > 0 ? `${distance}M ` : ''}${colNorm}`;
 
-  if (candidates.length === 0) return undefined;
+  // Helper to check if an event matches distance + stroke (ignoring gender & KU for diagnostics)
+  const matchesDistanceAndStroke = (ev: SwimEvent): { ok: boolean; exactLabel: boolean } => {
+    const evDist = Number(ev.distance);
+    if (distance > 0 && evDist !== distance) return { ok: false, exactLabel: false };
 
-  // Score candidates by stroke accuracy + KU match
-  let bestEvent: SwimEvent | undefined;
-  let bestScore = -1;
-
-  for (const ev of candidates) {
     const evMatrixLabel = extractMatrixStrokeLabel(ev, getStrokeLabel);
+    const evBaseStrokeNorm = normalizeStrokeText(getStrokeLabel(ev.stroke));
     const evStrokeText = `${getStrokeLabel(ev.stroke)} ${ev.title}`;
     const evSig = getStrokeSignature(evMatrixLabel || evStrokeText);
-    const evNorm = normalizeStrokeText(evStrokeText);
 
     const exactMatrixLabelMatch = evMatrixLabel === colNorm;
     const strokeMatches =
       exactMatrixLabelMatch ||
       (colSig.baseStroke !== 'OTHER' && colSig.baseStroke === evSig.baseStroke) ||
-      evNorm.includes(colNorm) ||
-      colNorm.includes(normalizeStrokeText(getStrokeLabel(ev.stroke)));
+      (colNorm.length >= 4 && evBaseStrokeNorm.length >= 4 && colNorm.includes(evBaseStrokeNorm));
 
-    if (!strokeMatches) continue;
+    if (!strokeMatches) return { ok: false, exactLabel: false };
 
-    // Papan and Fins must align so "GAYA BEBAS FINS" doesn't collide with "GAYA BEBAS"
     if (!exactMatrixLabelMatch) {
-      if (colSig.isPapan !== evSig.isPapan) continue;
-      if (colSig.isFins !== evSig.isFins) continue;
+      if (colSig.isPapan !== evSig.isPapan) return { ok: false, exactLabel: false };
+      if (colSig.isFins !== evSig.isFins) return { ok: false, exactLabel: false };
     }
 
-    let score = exactMatrixLabelMatch ? 25 : 10;
+    return { ok: true, exactLabel: exactMatrixLabelMatch };
+  };
 
-    // Check KU / Age match against both customAgeGroups and standard KU codes
-    const evCodes = getEventAgeGroupCodes(ev);
-    const evLetters = evCodes.map(c => getCategoryLetter(c));
-    const evCompactLabels = evCodes.map(c => formatCompactKULabel(c, customAgeGroups).toUpperCase());
+  // All events matching distance + stroke (any gender)
+  const sameStrokeEvents = events
+    .map(ev => ({ ev, check: matchesDistanceAndStroke(ev) }))
+    .filter(item => item.check.ok);
 
-    const matchesByCustomAgeRange = evCodes.some(code => {
-      const ag = customAgeGroups.find(a => a.code === code);
-      return ag ? athleteAge >= ag.minAge && athleteAge <= ag.maxAge : false;
-    });
+  if (sameStrokeEvents.length === 0) {
+    return {
+      reason: `Tidak ada nomor ${labelDisplay} di menu Nomor Lomba`,
+      suggestedEventNumbers: [],
+    };
+  }
 
-    if (
-      evCodes.includes(athleteAgeGroupCode) ||
-      matchesByCustomAgeRange ||
-      evLetters.includes(kuLetter) ||
-      evCompactLabels.includes(kuLetter.toUpperCase())
-    ) {
+  // Filter by gender compatibility
+  const genderMatched = sameStrokeEvents.filter(({ ev }) => {
+    const evGender = normalizeEventGender(ev.gender);
+    return evGender === 'MIXED' || evGender === gender;
+  });
+
+  if (genderMatched.length === 0) {
+    const genderLabel = gender === 'MALE' ? 'Putra (PA)' : 'Putri (PI)';
+    const otherNums = sameStrokeEvents.map(({ ev }) => `#${ev.eventNumber}`).join(', ');
+    return {
+      reason: `Tidak ada nomor ${labelDisplay} untuk ${genderLabel} (yang ada: ${otherNums})`,
+      suggestedEventNumbers: [],
+    };
+  }
+
+  // Score gender-compatible candidates by stroke precision + KU match
+  let bestEvent: SwimEvent | undefined;
+  let bestScore = -1;
+  const kuMismatchInfo: string[] = [];
+
+  for (const { ev, check } of genderMatched) {
+    const kuCheck = checkEventKUMatch(ev, athleteAge, athleteAgeGroupCode, kuLetter, customAgeGroups);
+    let score = check.exactLabel ? 25 : 10;
+
+    if (kuCheck.matchType === 'EXACT') {
       score += 20;
-    } else if (evCodes.includes('OPEN') || evCodes.length === 0) {
+    } else if (kuCheck.matchType === 'OPEN') {
       score += 10;
     } else {
-      // Event exists for different KU; penalize heavily so we prefer matching KU
+      kuMismatchInfo.push(`#${ev.eventNumber} (KU: ${kuCheck.availableLabel})`);
       score -= 25;
     }
 
@@ -893,7 +1302,29 @@ function findMatchingEvent(
     }
   }
 
-  return bestScore > 0 ? bestEvent : undefined;
+  if (bestScore > 0 && bestEvent) {
+    return { matched: bestEvent, suggestedEventNumbers: [] };
+  }
+
+  const otherGenderMatchingKU = sameStrokeEvents
+    .filter(({ ev }) => {
+      const evGender = normalizeEventGender(ev.gender);
+      if (evGender === 'MIXED' || evGender === gender) return false;
+      const kuCheck = checkEventKUMatch(ev, athleteAge, athleteAgeGroupCode, kuLetter, customAgeGroups);
+      return kuCheck.matchType === 'EXACT';
+    })
+    .map(({ ev }) => `#${ev.eventNumber} (${normalizeEventGender(ev.gender) === 'MALE' ? 'PA' : 'PI'})`);
+
+  const hint =
+    otherGenderMatchingKU.length > 0
+      ? ` — Cek nomor gender lain yang cocok KU: ${otherGenderMatchingKU.join(', ')}`
+      : '';
+
+  const suggested = genderMatched.map(({ ev }) => ev.eventNumber);
+  return {
+    reason: `KU ${kuLetter || athleteAgeGroupCode} (${athleteAge} thn) tidak termasuk di ${kuMismatchInfo.join(', ')}${hint}`,
+    suggestedEventNumbers: suggested,
+  };
 }
 
 /**
@@ -929,7 +1360,19 @@ export function parseMatrixRegistrationSheet(
   getStrokeLabel: (code: string) => string,
   customAgeGroups: CustomAgeGroupConfig[] = []
 ): MatrixParseResult {
-  const rawGrid = XLSX.utils.sheet_to_json<unknown[]>(worksheet, { header: 1, defval: '', raw: true });
+  // Anchor sheet range at A1 so rawGrid[r][c], grid[r][c], and worksheet['!merges'] ALWAYS share identical coordinates
+  const sheetRef = worksheet['!ref'];
+  const decodedRange = sheetRef ? XLSX.utils.decode_range(sheetRef) : { s: { r: 0, c: 0 }, e: { r: 0, c: 0 } };
+  const normalizedRange: XLSX.Range = {
+    s: { r: 0, c: 0 },
+    e: { r: decodedRange.e.r, c: decodedRange.e.c },
+  };
+  const rawGrid = XLSX.utils.sheet_to_json<unknown[]>(worksheet, {
+    header: 1,
+    defval: '',
+    raw: true,
+    range: normalizedRange,
+  });
   if (!rawGrid || rawGrid.length < 5) {
     return {
       isMatrixFormat: false,
@@ -943,7 +1386,7 @@ export function parseMatrixRegistrationSheet(
   const grid: string[][] = rawGrid.map(row => {
     const out: string[] = [];
     for (let c = 0; c < maxCols; c++) {
-      out.push(row[c] !== undefined && row[c] !== null ? String(row[c]).trim() : '');
+      out.push(row[c] !== undefined && row[c] !== null ? stripInvisibleChars(String(row[c])) : '');
     }
     return out;
   });
@@ -1065,6 +1508,7 @@ export function parseMatrixRegistrationSheet(
   let headerRowCount = 4;
   const headerBand = grid.slice(headerTopRow, Math.min(headerTopRow + 4, grid.length));
 
+  let colKu = -1;
   for (let c = 0; c < maxCols; c++) {
     const colCells = headerBand.map(r => (r[c] || '').toUpperCase().replace(/\s+/g, ' ').trim());
     const joined = colCells.join(' ');
@@ -1075,11 +1519,12 @@ export function parseMatrixRegistrationSheet(
     if (colCells.some(v => v === 'BLN')) colBln = c;
     if (colCells.some(v => v === 'THN')) colThn = c;
     if (joined.includes('FASE') || joined.includes('KELAS')) colFase = c;
+    if (colCells.some(v => v === 'KU' || v === 'KELOMPOK UMUR' || v === 'KELOMPOK USIA')) colKu = c;
     if (colCells[0] === 'JUMLAH' || colCells.some(v => v === 'JUMLAH')) colJumlah = c;
   }
 
   const eventCols: { colIdx: number; distance: number; strokeLabel: string; allowedKUs: string }[] = [];
-  const startEventCol = Math.max(colFase, colThn, colClub, colGender, colName) + 1;
+  const startEventCol = Math.max(colKu, colFase, colThn, colClub, colGender, colName) + 1;
   const endEventCol = colJumlah !== -1 ? colJumlah : maxCols;
 
   for (let c = startEventCol; c < endEventCol; c++) {
@@ -1088,18 +1533,28 @@ export function parseMatrixRegistrationSheet(
     const r2 = headerBand[2]?.[c] || '';
     const r3 = headerBand[3]?.[c] || '';
 
-    // Extract distance from r2 (e.g. "25M") or r0 (e.g. "JARAK 25M")
-    const distMatch = `${r2} ${r0}`.match(/(\d+)\s*M/i);
+    const r0Upper = stripInvisibleChars(r0).toUpperCase();
+    if (r0Upper === 'JUMLAH' || r0Upper === 'TOTAL' || r0Upper === 'KETERANGAN' || r0Upper === 'CATATAN') {
+      break;
+    }
+
+    // Stroke name is typically in r1 (or r0 only for 2-row headers where r0 is not a JARAK banner or non-event header)
+    const rawStrokeCandidate = r1 && !isNonEventHeaderText(r1) ? r1 : !isNonEventHeaderText(r0) ? r0 : '';
+    const strokeLabel = normalizeStrokeText(rawStrokeCandidate);
+    if (!strokeLabel || isNonEventHeaderText(strokeLabel)) continue;
+
+    // Extract distance from r2 (e.g. "25M"), then r0 (e.g. "JARAK 25M"), then r1
+    const distMatch = `${r2} ${r0} ${r1}`.match(/(\d+)\s*M\b/i);
     const distance = distMatch ? parseInt(distMatch[1], 10) : 0;
 
-    // Stroke name is typically in r1 (or r0 if 2-row header)
-    const strokeLabel = r1 || r0;
-    if (!strokeLabel || strokeLabel.toUpperCase() === 'JUMLAH') continue;
+    // Skip columns with neither a recognized stroke nor a distance
+    const sig = getStrokeSignature(strokeLabel);
+    if (distance === 0 && sig.baseStroke === 'OTHER' && !sig.isPapan && !sig.isFins) continue;
 
     eventCols.push({
       colIdx: c,
       distance,
-      strokeLabel: normalizeStrokeText(strokeLabel),
+      strokeLabel,
       allowedKUs: r3,
     });
   }
@@ -1169,32 +1624,44 @@ export function parseMatrixRegistrationSheet(
     const age = calculateAge(birthDate, cutoffDate);
     const matchedCustomAg = activeCustomKUs.find(ag => age >= ag.minAge && age <= ag.maxAge);
     const ageGroup = matchedCustomAg?.code || determineAgeGroup(age);
+    const rawSheetKU = colKu !== -1 ? stripInvisibleChars(String(rawRow[colKu] ?? '')).toUpperCase() : '';
     const kuLetter = matchedCustomAg
       ? formatCompactKULabel(matchedCustomAg.code, customAgeGroups)
+      : rawSheetKU && /^[A-I]$/.test(rawSheetKU)
+      ? rawSheetKU
       : getCategoryLetter(ageGroup, age);
     const faseKelas = colFase !== -1 ? String(rawRow[colFase] ?? '').trim() : '';
 
-    // Inspect marked matrix event columns
+    // Inspect marked matrix event columns directly via XLSX CellObject for maximum accuracy
     const eventNumbers: number[] = [];
     const seedTimes: Record<number, string> = {};
+    const eventSources: Record<number, { colLabel: string; rawValue: string }> = {};
     const markedLabels: string[] = [];
     const unmatchedLabels: string[] = [];
+    const unmatchedDetails: UnmatchedEventDetail[] = [];
 
     eventCols.forEach(ec => {
-      const mark = parseMatrixEventMark(rawRow[ec.colIdx]);
+      const cellAddr = XLSX.utils.encode_cell({ r, c: ec.colIdx });
+      const cellObj = worksheet[cellAddr] as XLSX.CellObject | undefined;
+      const mark = parseMatrixEventMark(rawRow[ec.colIdx], cellObj);
       if (!mark) return;
 
       const labelText = `${ec.distance > 0 ? `${ec.distance}M ` : ''}${ec.strokeLabel}`;
+      const rawDisplay = cellObj?.w
+        ? stripInvisibleChars(String(cellObj.w))
+        : cellObj?.v !== undefined
+        ? stripInvisibleChars(String(cellObj.v))
+        : stripInvisibleChars(String(rawRow[ec.colIdx] ?? ''));
       markedLabels.push(labelText);
 
-      const matchedEvent = findMatchingEvent(
+      const { matched: matchedEvent, reason, suggestedEventNumbers } = findMatchingEventWithDiagnostic(
         events,
         ec.distance,
         ec.strokeLabel,
         gender,
         age,
         ageGroup,
-        kuLetter,
+        rawSheetKU && /^[A-I]$/.test(rawSheetKU) ? rawSheetKU : kuLetter,
         getStrokeLabel,
         customAgeGroups
       );
@@ -1202,9 +1669,22 @@ export function parseMatrixRegistrationSheet(
         if (!eventNumbers.includes(matchedEvent.eventNumber)) {
           eventNumbers.push(matchedEvent.eventNumber);
         }
-        seedTimes[matchedEvent.eventNumber] = mark;
+        // If another column already matched the same event with an actual seed time, don't overwrite it with NT
+        const existingSeed = seedTimes[matchedEvent.eventNumber];
+        if (!existingSeed || existingSeed === '00:00.00' || mark !== '00:00.00') {
+          seedTimes[matchedEvent.eventNumber] = mark;
+          eventSources[matchedEvent.eventNumber] = { colLabel: labelText, rawValue: rawDisplay || mark };
+        }
       } else {
         unmatchedLabels.push(labelText);
+        unmatchedDetails.push({
+          label: labelText,
+          colLabel: labelText,
+          rawValue: rawDisplay || mark,
+          seedTime: mark,
+          reason: reason || `Belum cocok dengan Nomor Lomba aktif`,
+          suggestedEventNumbers,
+        });
       }
     });
 
@@ -1224,8 +1704,10 @@ export function parseMatrixRegistrationSheet(
       kuLetter,
       eventNumbers,
       seedTimes,
+      eventSources,
       markedLabels,
       unmatchedLabels,
+      unmatchedDetails,
     });
   }
 

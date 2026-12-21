@@ -346,14 +346,21 @@ export const EventsView: React.FC = () => {
                 const registeredCount = athletes.filter(a => a.registeredEvents.some(r => r.eventId === event.id)).length;
                 const eventKUs = getEventAgeGroupCodes(event);
 
+                const rowColorClass =
+                  event.gender === 'MALE'
+                    ? 'bg-emerald-200/70 hover:bg-emerald-200'
+                    : event.gender === 'FEMALE'
+                    ? 'bg-pink-200/70 hover:bg-pink-200'
+                    : 'hover:bg-slate-50/70';
+
                 return (
-                  <tr key={event.id} className="hover:bg-slate-50/70 transition-colors">
+                  <tr key={event.id} className={`${rowColorClass} transition-colors`}>
                     <td className="py-3.5 px-4 font-mono font-bold text-slate-900 text-sm">
                       #{event.eventNumber}
                     </td>
                     <td className="py-3.5 px-4">
                       <div className="font-semibold text-slate-900">{event.title}</div>
-                      <div className="text-[11px] text-slate-400 mt-0.5">
+                      <div className="text-[11px] text-slate-600 mt-0.5">
                         Sesi {event.session} · {event.round.replace('_', ' ')}
                       </div>
                     </td>

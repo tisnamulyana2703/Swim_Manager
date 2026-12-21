@@ -14,6 +14,7 @@ import {
   groupMatrixColumnsByDistance,
   parseMatrixRegistrationSheet,
   type MatrixClubMetadata,
+  type UnmatchedEventDetail,
 } from '../utils/excelRegistrationTemplate';
 import { 
   FileSpreadsheet, 
@@ -40,8 +41,10 @@ interface ParsedAthleteRow {
   clubContact?: string;
   eventNumbers: number[];
   seedTimes: Record<number, string>;
+  eventSources?: Record<number, { colLabel: string; rawValue: string }>;
   markedLabels?: string[];
   unmatchedLabels?: string[];
+  unmatchedDetails?: UnmatchedEventDetail[];
   calculatedAge: number;
   calculatedKU: string;
   isValid: boolean;
@@ -323,8 +326,10 @@ export const ExcelImportModal: React.FC<ExcelImportModalProps> = ({ isOpen, onCl
               clubContact: ath.clubContact,
               eventNumbers: ath.eventNumbers,
               seedTimes: ath.seedTimes,
+              eventSources: ath.eventSources,
               markedLabels: ath.markedLabels,
               unmatchedLabels: ath.unmatchedLabels,
+              unmatchedDetails: ath.unmatchedDetails,
               calculatedAge: ath.calculatedAge,
               calculatedKU: ath.calculatedKU,
               isValid: Boolean(ath.name),
@@ -422,6 +427,35 @@ export const ExcelImportModal: React.FC<ExcelImportModalProps> = ({ isOpen, onCl
     } else {
       setSelectedIndices(new Set(parsedRows.map((_, i) => i)));
     }
+  };
+
+  const handleAssignSuggestedEvent = (rowIdx: number, detail: UnmatchedEventDetail, eventNumber: number) => {
+    setParsedRows(prev =>
+      prev.map((row, idx) => {
+        if (idx !== rowIdx) return row;
+        const nextEventNumbers = row.eventNumbers.includes(eventNumber)
+          ? row.eventNumbers
+          : [...row.eventNumbers, eventNumber].sort((a, b) => a - b);
+        const nextSeedTimes = {
+          ...row.seedTimes,
+          [eventNumber]: detail.seedTime || '00:00.00',
+        };
+        const nextSources = {
+          ...(row.eventSources || {}),
+          [eventNumber]: { colLabel: detail.colLabel, rawValue: detail.rawValue },
+        };
+        const nextDetails = (row.unmatchedDetails || []).filter(d => d.label !== detail.label);
+        const nextLabels = (row.unmatchedLabels || []).filter(l => l !== detail.label);
+        return {
+          ...row,
+          eventNumbers: nextEventNumbers,
+          seedTimes: nextSeedTimes,
+          eventSources: nextSources,
+          unmatchedDetails: nextDetails,
+          unmatchedLabels: nextLabels,
+        };
+      })
+    );
   };
 
   const handleExecuteImport = () => {
@@ -827,8 +861,13 @@ export const ExcelImportModal: React.FC<ExcelImportModalProps> = ({ isOpen, onCl
                                 {row.eventNumbers.map(evNum => {
                                   const evMatch = events.find(e => e.eventNumber === evNum);
                                   const seed = row.seedTimes[evNum];
+                                  const src = row.eventSources?.[evNum];
                                   return (
-                                    <div key={evNum} className="text-[10px] text-slate-700 font-mono">
+                                    <div
+                                      key={evNum}
+                                      className="text-[10px] text-slate-700 font-mono"
+                                      title={src ? `Sumber kolom: ${src.colLabel} • Isi sel: "${src.rawValue}"` : undefined}
+                                    >
                                       #{evNum} {evMatch ? evMatch.title.slice(0, 24) : ''} <span className="font-bold text-slate-900">({seed && seed !== '00:00.00' ? seed : 'NT'})</span>
                                     </div>
                                   );
@@ -837,11 +876,43 @@ export const ExcelImportModal: React.FC<ExcelImportModalProps> = ({ isOpen, onCl
                             ) : (
                               <span className="text-slate-400 italic text-[11px]">-</span>
                             )}
-                            {row.unmatchedLabels && row.unmatchedLabels.length > 0 && (
+                            {row.unmatchedDetails && row.unmatchedDetails.length > 0 ? (
+                              <div className="mt-1 space-y-1">
+                                {row.unmatchedDetails.map((detail, dIdx) => (
+                                  <div
+                                    key={`${detail.label}-${dIdx}`}
+                                    className="text-[10px] text-amber-800 bg-amber-50 border border-amber-200 rounded px-1.5 py-1 space-y-0.5"
+                                  >
+                                    <div className="font-semibold">
+                                      Belum cocok: {detail.label}{' '}
+                                      <span className="font-mono font-normal text-amber-700">({detail.rawValue})</span>
+                                    </div>
+                                    <div className="text-[9.5px] text-amber-700">{detail.reason}</div>
+                                    {detail.suggestedEventNumbers.length > 0 && (
+                                      <div className="flex flex-wrap gap-1 pt-0.5">
+                                        {detail.suggestedEventNumbers.map(evNum => (
+                                          <button
+                                            key={evNum}
+                                            type="button"
+                                            onClick={(e) => {
+                                              e.stopPropagation();
+                                              handleAssignSuggestedEvent(idx, detail, evNum);
+                                            }}
+                                            className="px-1.5 py-0.5 bg-white hover:bg-amber-100 text-amber-900 border border-amber-300 rounded font-bold text-[9.5px] cursor-pointer"
+                                          >
+                                            + Pasangkan ke #{evNum}
+                                          </button>
+                                        ))}
+                                      </div>
+                                    )}
+                                  </div>
+                                ))}
+                              </div>
+                            ) : row.unmatchedLabels && row.unmatchedLabels.length > 0 ? (
                               <div className="mt-1 text-[10px] text-amber-700 bg-amber-50 border border-amber-200 rounded px-1.5 py-0.5">
                                 Belum cocok di Nomor Lomba: {row.unmatchedLabels.join(', ')}
                               </div>
-                            )}
+                            ) : null}
                           </td>
                           <td className="py-2.5 px-3 text-center">
                             {row.isValid ? (

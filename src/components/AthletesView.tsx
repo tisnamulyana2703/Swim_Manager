@@ -354,13 +354,14 @@ export const AthletesView: React.FC = () => {
                     <th className="py-3 px-4 text-center">KU</th>
                     <th className="py-3 px-4">Asal Klub</th>
                     <th className="py-3 px-4">Nomor Lomba Terdaftar</th>
+                    <th className="py-3 px-4 text-center">Jumlah Nomor</th>
                     <th className="py-3 px-4 text-right">Aksi</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {filteredAthletes.length === 0 ? (
                     <tr>
-                      <td colSpan={8} className="py-8 text-center text-slate-400">
+                      <td colSpan={9} className="py-8 text-center text-slate-400">
                         Tidak ada data atlet yang sesuai dengan filter.
                       </td>
                     </tr>
@@ -408,6 +409,9 @@ export const AthletesView: React.FC = () => {
                                 <span className="text-slate-400 italic">Belum ada nomor</span>
                               )}
                             </div>
+                          </td>
+                          <td className="py-3 px-4 text-center font-mono font-bold tabular-nums text-slate-800">
+                            {ath.registeredEvents.length}
                           </td>
                           <td className="py-3 px-4 text-right">
                             <div className="flex items-center justify-end gap-1">
