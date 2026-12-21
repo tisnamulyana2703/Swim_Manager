@@ -35,6 +35,7 @@ export const PrintModal: React.FC = () => {
     clubMedalTally, 
     bestSwimmers,
     customAgeGroups,
+    getStrokeLabel,
     getAgeGroupLabel,
     getEventAgeGroupsLabel
   } = useSwimData();
@@ -313,19 +314,42 @@ export const PrintModal: React.FC = () => {
 
   const getEventIndonesianTitle = (ev: SwimEvent | undefined, athGender: 'MALE' | 'FEMALE', ku: string): string => {
     if (!ev) return '-';
+    const rawTitle = (ev.title || '').trim();
+    if (rawTitle) {
+      return rawTitle
+        .toUpperCase()
+        .replace(/^(\d+)\s*M\b/, '$1 M')
+        .replace(/\s+/g, ' ')
+        .trim();
+    }
+
     const strokeMap: Record<string, string> = {
-      FREESTYLE: 'Gaya Bebas',
-      BACKSTROKE: 'Gaya Punggung',
-      BREASTSTROKE: 'Gaya Dada',
-      BUTTERFLY: 'Gaya Kupu-Kupu',
-      INDIVIDUAL_MEDLEY: 'Gaya Ganti Perorangan',
-      RELAY_FREESTYLE: 'Estafet Gaya Bebas',
-      RELAY_MEDLEY: 'Estafet Gaya Ganti',
+      FREESTYLE: 'GAYA BEBAS',
+      BACKSTROKE: 'GAYA PUNGGUNG',
+      BREASTSTROKE: 'GAYA DADA',
+      BUTTERFLY: 'GAYA KUPU-KUPU',
+      INDIVIDUAL_MEDLEY: 'GAYA GANTI PERORANGAN',
+      RELAY_FREESTYLE: 'ESTAFET GAYA BEBAS',
+      RELAY_MEDLEY: 'ESTAFET GAYA GANTI',
     };
-    const strokeName = strokeMap[ev.stroke] || ev.stroke;
-    const genderName = athGender === 'MALE' ? 'Putra' : 'Putri';
-    const catLabel = ku ? `Kat. ${ku}` : '';
-    return `${ev.distance} M ${strokeName} ${catLabel} ${genderName}`.replace(/\s+/g, ' ').trim();
+    const customStrokeLabel = getStrokeLabel(ev.stroke);
+    const strokeName = (
+      customStrokeLabel && customStrokeLabel !== ev.stroke
+        ? customStrokeLabel
+        : strokeMap[ev.stroke] || ev.stroke.replace(/_/g, ' ')
+    ).toUpperCase();
+    const effectiveGender = ev.gender === 'MALE' ? 'MALE' : ev.gender === 'FEMALE' ? 'FEMALE' : athGender;
+    const genderName = effectiveGender === 'MALE' ? 'PUTRA' : 'PUTRI';
+    const rawEventKUs = getEventAgeGroupsLabel(ev);
+    const kuLabel =
+      rawEventKUs && rawEventKUs !== '-'
+        ? rawEventKUs.toUpperCase().startsWith('KU ') || rawEventKUs.toUpperCase().includes('SEMUA')
+          ? rawEventKUs.toUpperCase()
+          : `KU ${rawEventKUs.toUpperCase()}`
+        : ku
+          ? `KU ${ku.toUpperCase()}`
+          : '';
+    return `${ev.distance} M ${strokeName} ${genderName} ${kuLabel}`.replace(/\s+/g, ' ').trim();
   };
 
   // Compile Entry List rows matching exact reference layout
@@ -1117,14 +1141,14 @@ export const PrintModal: React.FC = () => {
               <div className="overflow-x-auto w-full print:overflow-visible">
                 <table className="w-full border-collapse border border-black text-black text-[10.5px] leading-tight print-entry-list-table table-fixed">
                   <colgroup>
-                    <col style={{ width: '9%' }} />
-                    <col style={{ width: '28%' }} />
-                    <col style={{ width: '10%' }} />
                     <col style={{ width: '7%' }} />
-                    <col style={{ width: '21%' }} />
+                    <col style={{ width: '23%' }} />
+                    <col style={{ width: '5%' }} />
+                    <col style={{ width: '5%' }} />
+                    <col style={{ width: '17%' }} />
+                    <col style={{ width: '6%' }} />
+                    <col style={{ width: '30%' }} />
                     <col style={{ width: '7%' }} />
-                    <col style={{ width: '10%' }} />
-                    <col style={{ width: '8%' }} />
                   </colgroup>
                   <thead>
                     <tr className="bg-white border-b border-black">
@@ -1135,7 +1159,7 @@ export const PrintModal: React.FC = () => {
                         Nama (Sesuai dengan akte kelahiran)
                       </th>
                       <th className="border border-black px-1 py-1 text-center font-bold text-red-600">
-                        Jenis kelamin
+                        PA/PI
                       </th>
                       <th className="border border-black px-1 py-1 text-center font-bold text-red-600">
                         KU
@@ -1186,7 +1210,7 @@ export const PrintModal: React.FC = () => {
                               {row.athleteName}
                             </td>
                             <td className="border border-black px-1 py-1 text-center font-medium whitespace-nowrap">
-                              {row.gender === 'MALE' ? 'Laki-Laki' : 'Perempuan'}
+                              {row.gender === 'MALE' ? 'PA' : 'PI'}
                             </td>
                             <td className="border border-black px-1 py-1 text-center font-medium whitespace-nowrap">
                               {row.ku}
