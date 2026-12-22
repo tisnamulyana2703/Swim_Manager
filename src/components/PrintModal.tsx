@@ -352,6 +352,14 @@ export const PrintModal: React.FC = () => {
     return `${ev.distance} M ${strokeName} ${genderName} ${kuLabel}`.replace(/\s+/g, ' ').trim();
   };
 
+  const formatMeetProgramSeedTime = (seedTime?: string | null): string => {
+    const cleaned = (seedTime || '').trim();
+    if (!cleaned || /^0{1,2}:00[.:]00$/.test(cleaned)) {
+      return '_____ : _____ . _____';
+    }
+    return cleaned;
+  };
+
   // Compile Entry List rows matching exact reference layout
   const entryListRows = useMemo(() => {
     if (activePrintDoc !== 'entry_list') return [];
@@ -1457,12 +1465,12 @@ export const PrintModal: React.FC = () => {
                         <table className="print-start-list-table print-entry-list-table w-full text-xs border border-black border-collapse mb-3">
                           <colgroup>
                             <col style={{ width: '6%' }} />
-                            <col style={{ width: '14%' }} />
-                            <col style={{ width: '36%' }} />
-                            <col style={{ width: '6%' }} />
-                            <col style={{ width: '8%' }} />
-                            <col style={{ width: '18%' }} />
-                            <col style={{ width: '12%' }} />
+                            <col style={{ width: '13%' }} />
+                            <col style={{ width: '32%' }} />
+                            <col style={{ width: '5%' }} />
+                            <col style={{ width: '7%' }} />
+                            <col style={{ width: '20%' }} />
+                            <col style={{ width: '17%' }} />
                           </colgroup>
                           <thead>
                             <tr>
@@ -1489,7 +1497,7 @@ export const PrintModal: React.FC = () => {
                                     <td className="border border-black px-1 py-1 text-center font-semibold text-black">{ath?.gender === 'MALE' ? 'L' : 'P'}</td>
                                     <td className="border border-black px-1 py-1 text-center font-medium text-black">{getKU(ath?.ageGroup || '', ath?.age || 0)}</td>
                                     <td className="border border-black px-2 py-1 text-left uppercase font-medium text-black">{clb?.name || '-'} ({clb?.code || '-'})</td>
-                                    <td className="border border-black px-1.5 py-1 text-center font-mono font-bold text-black">{lane.seedTime || 'NT'}</td>
+                                    <td className="border border-black px-1.5 py-1 text-center font-mono font-bold text-black whitespace-nowrap">{formatMeetProgramSeedTime(lane.seedTime)}</td>
                                   </tr>
                                 );
                               })}

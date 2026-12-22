@@ -408,7 +408,7 @@ export const BukuAcaraView: React.FC = () => {
                                   <th className="py-2.5 px-3 border-r border-slate-200">Nama Lengkap Atlet</th>
                                   <th className="py-2.5 px-3 text-center w-14 border-r border-slate-200">KU</th>
                                   <th className="py-2.5 px-3 border-r border-slate-200">Klub / Kontingen</th>
-                                  <th className="py-2.5 px-3 text-right font-mono w-28">Seed Time</th>
+                                  <th className="py-2.5 px-3 text-center font-mono w-44 whitespace-nowrap">Seed Time</th>
                                 </tr>
                               </thead>
                               <tbody className="divide-y divide-slate-200">
@@ -446,8 +446,10 @@ export const BukuAcaraView: React.FC = () => {
                                       </td>
 
                                       {/* Seed Time */}
-                                      <td className="py-2 px-3 text-right font-mono font-bold text-slate-900 tabular-nums">
-                                        {lane.seedTime || '00:00.00'}
+                                      <td className="py-2 px-3 text-center font-mono font-bold text-slate-900 tabular-nums whitespace-nowrap">
+                                        {!lane.seedTime || /^0{1,2}:00[.:]00$/.test(lane.seedTime.trim())
+                                          ? '_____ : _____ . _____'
+                                          : lane.seedTime}
                                       </td>
                                     </tr>
                                   );
