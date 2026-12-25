@@ -428,7 +428,7 @@ export const SeedingView: React.FC = () => {
         <div className="pt-2 border-t border-slate-800 flex items-start gap-2.5 text-xs text-slate-400">
           <Info className="w-4 h-4 text-sky-400 shrink-0 mt-0.5" />
           <p>
-            <strong>Standar World Aquatics / PB Akuatik Indonesia:</strong> Perenang dengan catatan waktu terbaik ditempatkan di Lintasan 4 (Pusat), disusul Lintasan 5, 3, 6, 2, 7, 1, 8. Perenang paling lambat berlomba di seri pertama dan perenang tercepat berada di seri penutup (Final Seri).
+            <strong>Aturan Seeding ({championship.poolLanes} Lintasan — Prioritas: {laneOrder.join(', ')}):</strong> Peserta dengan <strong>seed time</strong> (tercepat di seri akhir) dan <strong>KU paling tua</strong> menempati lintasan tengah ({centerLanes[0]}, {centerLanes[1]} ke luar), sedangkan peserta <strong>KU termuda (NT)</strong> menempati seri awal dan lintasan luar.
           </p>
         </div>
       </div>

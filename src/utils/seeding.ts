@@ -181,6 +181,25 @@ function compareByKUThenName(a: AthleteSeedEntry, b: AthleteSeedEntry): number {
 }
 
 /**
+ * Reverse KU order for lane assignment inside a heat:
+ * oldest KU gets center spearhead lanes first (3, 4, 2, 5),
+ * youngest KU gets outer lanes (1, 6). Ties break by Name A-Z.
+ */
+function compareByOldestKUThenName(a: AthleteSeedEntry, b: AthleteSeedEntry): number {
+  const kuA = getKUSortRank(a);
+  const kuB = getKUSortRank(b);
+  // Treat unknown KU (rank 999) as lowest priority so known older KUs always take center lanes
+  const orderA = kuA.rank >= 999 ? -1 : kuA.rank;
+  const orderB = kuB.rank >= 999 ? -1 : kuB.rank;
+  if (orderA !== orderB) return orderB - orderA;
+  const labelCmp = kuB.label.localeCompare(kuA.label, 'id', { sensitivity: 'base' });
+  if (labelCmp !== 0) return labelCmp;
+  const nameCmp = (a.athlete.name || '').trim().localeCompare((b.athlete.name || '').trim(), 'id', { sensitivity: 'base' });
+  if (nameCmp !== 0) return nameCmp;
+  return a.athlete.id.localeCompare(b.athlete.id);
+}
+
+/**
  * Execute automatic seeding according to championship rules:
  * 1. Swimmers WITH seed time (seedTimeMs > 0) are placed in the LAST heats
  *    (fastest swimmers in the final heat, assigned to center-outward spearhead lanes).
@@ -333,24 +352,24 @@ export function autoSeedEvent(
     }
   }
 
-  // Step 3: Build final Heat & LaneAllocation list using CENTER-FIRST lane priority.
-  // E.g. 4 swimmers in a 6-lane pool -> lanes 2, 3, 4, 5 (lanes 1 & 6 left empty).
-  // E.g. 4 swimmers in an 8-lane pool -> lanes 3, 4, 5, 6 (lanes 1, 2, 7, 8 left empty).
+  // Step 3: Build final Heat & LaneAllocation list using SPEARHEAD CENTER-OUTWARD priority.
+  // - Timed swimmers (fastest first) get the most center lanes.
+  // - NT swimmers (oldest KU first, then Name A-Z) follow outward from center,
+  //   so oldest KU gets lanes 3, 4, 2, 5 and youngest KU gets outer lanes 1, 6 (for 6-lane pool).
   const generatedHeats: Heat[] = [];
 
   for (let h = 0; h < totalHeats; h++) {
     const heatNumber = h + 1;
     const timedInHeat = [...heatTimedGroups[h]].sort((a, b) => {
       if (a.seedTimeMs !== b.seedTimeMs) return a.seedTimeMs - b.seedTimeMs;
-      return compareByKUThenName(a, b);
+      return compareByOldestKUThenName(a, b);
     });
-    const ntInHeat = [...heatNtGroups[h]].sort(compareByKUThenName);
+    const ntInHeat = [...heatNtGroups[h]].sort(compareByOldestKUThenName);
 
-    const lanes: LaneAllocation[] = [];
-
-    const createAllocation = (entry: AthleteSeedEntry, laneNumber: number): LaneAllocation => ({
+    const prioritySwimmers = [...timedInHeat, ...ntInHeat];
+    const lanes: LaneAllocation[] = prioritySwimmers.map((entry, idx) => ({
       heatNumber,
-      laneNumber,
+      laneNumber: laneOrder[idx],
       athleteId: entry.athlete.id,
       seedTime: entry.seedTime,
       seedTimeMs: entry.seedTimeMs,
@@ -361,27 +380,7 @@ export function autoSeedEvent(
       rankInEvent: null,
       points: 0,
       isNewRecord: false,
-    });
-
-    if (timedInHeat.length === 0) {
-      // Pure NT heat: select the center N lanes, then place swimmers ordered KU & Name A-Z
-      const centerLanes = laneOrder.slice(0, ntInHeat.length).sort((a, b) => a - b);
-      for (let i = 0; i < ntInHeat.length; i++) {
-        lanes.push(createAllocation(ntInHeat[i], centerLanes[i]));
-      }
-    } else {
-      // Timed swimmers take center-outward spearhead lanes (fastest in center)
-      for (let i = 0; i < timedInHeat.length; i++) {
-        lanes.push(createAllocation(timedInHeat[i], laneOrder[i]));
-      }
-      // Any NT swimmers in a boundary mixed heat take the next closest-to-center lanes (sorted ascending A-Z)
-      const remainingCenterLanes = laneOrder
-        .slice(timedInHeat.length, timedInHeat.length + ntInHeat.length)
-        .sort((a, b) => a - b);
-      for (let i = 0; i < ntInHeat.length; i++) {
-        lanes.push(createAllocation(ntInHeat[i], remainingCenterLanes[i]));
-      }
-    }
+    }));
 
     // Sort lanes by laneNumber ascending (1, 2, 3...) for easy reading and pool deck presentation
     lanes.sort((a, b) => a.laneNumber - b.laneNumber);
