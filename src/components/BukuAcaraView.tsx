@@ -412,9 +412,9 @@ export const BukuAcaraView: React.FC = () => {
                 const heats = event.heats || [];
 
                 return (
-                  <div key={event.id} className="space-y-3 break-inside-avoid border-b border-slate-200 pb-8 last:border-b-0">
+                  <div key={event.id} className="space-y-3 print:space-y-1.5 border-b border-slate-200 print:border-b-0 pb-8 print:pb-2 last:border-b-0">
                     {/* Event Heading Banner */}
-                    <div className="bg-slate-900 text-white p-3.5 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-2xs">
+                    <div className="print-break-after-avoid bg-slate-900 text-white p-3.5 print:p-2 rounded-xl print:rounded-none flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-2xs">
                       <div className="flex items-center gap-3">
                         <span className="bg-amber-400 text-slate-950 font-mono font-black text-sm px-2.5 py-1 rounded-md">
                           #{event.eventNumber}
@@ -468,7 +468,7 @@ export const BukuAcaraView: React.FC = () => {
                         const sortedLanes = [...heat.lanes].sort((a, b) => a.laneNumber - b.laneNumber);
 
                         return (
-                          <div key={heat.heatNumber} className="border border-slate-300 rounded-xl overflow-hidden bg-white mb-4 shadow-2xs">
+                          <div key={heat.heatNumber} className="print-heat-block border border-slate-300 rounded-xl print:rounded-none overflow-hidden bg-white mb-4 print:mb-1.5 shadow-2xs">
                             {/* Heat Subheader */}
                             <div className="bg-slate-100 px-4 py-2 flex items-center justify-between border-b border-slate-300 text-xs">
                               <span className="font-extrabold text-slate-900 uppercase">

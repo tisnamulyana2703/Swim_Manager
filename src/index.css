@@ -12,7 +12,8 @@
 
 @media print {
   @page {
-    margin: 6mm;
+    size: A4;
+    margin: 0.5cm 0.5cm 0.5cm 1cm;
   }
 
   html,
@@ -22,6 +23,7 @@
     margin: 0 !important;
     padding: 0 !important;
     width: 100% !important;
+    max-width: 100% !important;
     height: auto !important;
     overflow: visible !important;
     -webkit-print-color-adjust: exact !important;
@@ -47,5 +49,29 @@
     box-shadow: none !important;
     border: none !important;
     width: 100% !important;
+    max-width: 100% !important;
+  }
+
+  .printable-content table {
+    width: 100% !important;
+    max-width: 100% !important;
+    table-layout: fixed !important;
+    border-collapse: collapse !important;
+  }
+
+  .printable-content th,
+  .printable-content td {
+    overflow-wrap: break-word !important;
+    word-break: break-word !important;
+  }
+
+  .print-break-after-avoid {
+    break-after: avoid !important;
+    page-break-after: avoid !important;
+  }
+
+  .print-heat-block {
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
   }
 }

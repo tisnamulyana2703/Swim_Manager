@@ -555,7 +555,7 @@ export const PrintModal: React.FC = () => {
         @media print {
           @page {
             size: ${pageOrientation === 'landscape' ? 'A4 landscape' : 'A4 portrait'};
-            margin: ${pageOrientation === 'landscape' ? '6mm 8mm' : '8mm 6mm'};
+            margin: 0.5cm 0.5cm 0.5cm 1cm;
           }
           html, body {
             background: #ffffff !important;
@@ -618,6 +618,18 @@ export const PrintModal: React.FC = () => {
             page-break-inside: avoid !important;
             break-inside: avoid !important;
           }
+          .printable-content table {
+            width: 100% !important;
+            max-width: 100% !important;
+            table-layout: fixed !important;
+            border-collapse: collapse !important;
+            page-break-inside: auto !important;
+          }
+          .printable-content th,
+          .printable-content td {
+            overflow-wrap: break-word !important;
+            word-break: break-word !important;
+          }
           .print-entry-list-table th,
           .print-nomor-list-table th,
           .print-start-list-table th {
@@ -627,8 +639,8 @@ export const PrintModal: React.FC = () => {
             background-color: #ffffff !important;
             -webkit-print-color-adjust: exact !important;
             print-color-adjust: exact !important;
-            padding: 3.5px 2px !important;
-            font-size: 10.5px !important;
+            padding: 2.5px 2px !important;
+            font-size: 9.5px !important;
             line-height: 1.15 !important;
           }
           .print-entry-list-table td,
@@ -636,9 +648,17 @@ export const PrintModal: React.FC = () => {
           .print-start-list-table td {
             border: 1px solid #000000 !important;
             color: #000000 !important;
-            padding: 3px 3px !important;
-            font-size: 10.5px !important;
-            line-height: 1.2 !important;
+            padding: 2px 3px !important;
+            font-size: 9.5px !important;
+            line-height: 1.15 !important;
+          }
+          .print-break-after-avoid {
+            break-after: avoid !important;
+            page-break-after: avoid !important;
+          }
+          .print-heat-block {
+            break-inside: avoid !important;
+            page-break-inside: avoid !important;
           }
         }
       `}</style>
@@ -1301,9 +1321,9 @@ export const PrintModal: React.FC = () => {
                 </div>
               ) : (
                 nomorListEvents.map(({ event: ev, participants, totalParticipants, totalClubs }) => (
-                  <div key={ev.id} className="space-y-1.5 print:break-inside-avoid print:mb-5">
+                  <div key={ev.id} className="space-y-1.5 print:space-y-0.5 print:mb-2.5">
                     {/* Event Banner */}
-                    <div className="border border-black bg-slate-50/90 px-3 py-1.5 flex flex-wrap items-center justify-between text-black font-bold text-xs">
+                    <div className="print-break-after-avoid border border-black bg-slate-50/90 px-3 py-1.5 print:py-1 flex flex-wrap items-center justify-between text-black font-bold text-xs">
                       <div className="flex items-center gap-2">
                         <span className="font-mono font-black text-red-700 bg-red-100 px-2 py-0.5 rounded text-xs border border-red-300">
                           #{ev.eventNumber}
@@ -1402,7 +1422,7 @@ export const PrintModal: React.FC = () => {
           {/* DOCUMENT: START LIST ALL EVENTS (BUKU ACARA LOMBA LENGKAP)                */}
           {/* ========================================================================= */}
           {(activePrintDoc === 'start_list_all' || activePrintDoc === 'buku_acara') && (
-            <div className="space-y-6 print:space-y-4 font-sans text-black">
+            <div className="space-y-6 print:space-y-2 font-sans text-black">
               {/* Official Meet Header */}
               <div className="text-center pb-2 border-b-2 border-black">
                 <h1 className="text-lg sm:text-xl font-black uppercase text-black tracking-tight font-sans mt-0.5">
@@ -1419,9 +1439,9 @@ export const PrintModal: React.FC = () => {
 
               {/* Event Listings */}
               {bukuAcaraEvents.map((ev) => (
-                <div key={ev.id} className="space-y-1.5 print:break-inside-avoid print:mb-5">
+                <div key={ev.id} className="space-y-1.5 print:space-y-1 print:mb-2.5">
                   {/* Event Banner */}
-                  <div className="border border-black bg-slate-50/90 px-3 py-1.5 flex flex-wrap items-center justify-between text-black font-bold text-xs">
+                  <div className="print-break-after-avoid border border-black bg-slate-50/90 px-3 py-1.5 print:py-1 flex flex-wrap items-center justify-between text-black font-bold text-xs">
                     <div className="flex items-center gap-2">
                       <span className="font-mono font-black text-red-700 bg-red-100 px-2 py-0.5 rounded text-xs border border-red-300">
                         #{ev.eventNumber}
@@ -1446,15 +1466,15 @@ export const PrintModal: React.FC = () => {
                     </div>
                   ) : (
                     ev.heats.map(heat => (
-                      <div key={heat.heatNumber} className="space-y-0">
+                      <div key={heat.heatNumber} className="space-y-0 print-heat-block">
                         {/* Heat Banner */}
-                        <div className="border border-black border-b-0 bg-slate-100 px-3 py-1 text-xs font-bold text-black uppercase flex items-center justify-between">
+                        <div className="print-break-after-avoid border border-black border-b-0 bg-slate-100 px-3 py-1 print:py-0.5 text-xs font-bold text-black uppercase flex items-center justify-between">
                           <span>SERI {heat.heatNumber} DARI {ev.heats.length}</span>
                           <span className="font-mono text-[11px] text-black font-bold">{heat.lanes.length} PERENANG</span>
                         </div>
 
                         {/* Starting Table */}
-                        <table className="print-start-list-table print-entry-list-table w-full text-xs border border-black border-collapse mb-3">
+                        <table className="print-start-list-table print-entry-list-table w-full text-xs border border-black border-collapse mb-3 print:mb-1.5">
                           <colgroup>
                             <col style={{ width: '6%' }} />
                             <col style={{ width: '14%' }} />
@@ -1535,9 +1555,9 @@ export const PrintModal: React.FC = () => {
               </div>
 
               {/* Event Details */}
-              <div className="space-y-1.5 print:break-inside-avoid">
+              <div className="space-y-1.5 print:space-y-1">
                 {/* Event Banner */}
-                <div className="border border-black bg-slate-50/90 px-3 py-1.5 flex flex-wrap items-center justify-between text-black font-bold text-xs">
+                <div className="print-break-after-avoid border border-black bg-slate-50/90 px-3 py-1.5 print:py-1 flex flex-wrap items-center justify-between text-black font-bold text-xs">
                   <div className="flex items-center gap-2">
                     <span className="font-mono font-black text-red-700 bg-red-100 px-2 py-0.5 rounded text-xs border border-red-300">
                       #{targetEvent.eventNumber}
@@ -1562,15 +1582,15 @@ export const PrintModal: React.FC = () => {
                   </div>
                 ) : (
                   targetEvent.heats.map(heat => (
-                    <div key={heat.heatNumber} className="space-y-0">
+                    <div key={heat.heatNumber} className="space-y-0 print-heat-block">
                       {/* Heat Banner */}
-                      <div className="border border-black border-b-0 bg-slate-100 px-3 py-1 text-xs font-bold text-black uppercase flex items-center justify-between">
+                      <div className="print-break-after-avoid border border-black border-b-0 bg-slate-100 px-3 py-1 print:py-0.5 text-xs font-bold text-black uppercase flex items-center justify-between">
                         <span>SERI {heat.heatNumber} DARI {targetEvent.heats.length}</span>
                         <span className="font-mono text-[11px] text-black font-bold">{heat.lanes.length} PERENANG</span>
                       </div>
 
                       {/* Starting Table */}
-                      <table className="print-start-list-table print-entry-list-table w-full text-xs border border-black border-collapse mb-3">
+                      <table className="print-start-list-table print-entry-list-table w-full text-xs border border-black border-collapse mb-3 print:mb-1.5">
                         <colgroup>
                           <col style={{ width: '6%' }} />
                           <col style={{ width: '14%' }} />
@@ -1770,13 +1790,13 @@ export const PrintModal: React.FC = () => {
                   Belum ada data perenang terbaik yang memenuhi filter kelompok umur/gender ini.
                 </div>
               ) : (
-                <div className="space-y-6">
+                <div className="space-y-6 print:space-y-2.5">
                   {groupedBestSwimmersForPrint.map((group) => {
                     const topMale = group.swimmers.find(s => s.gender === 'MALE');
                     const topFemale = group.swimmers.find(s => s.gender === 'FEMALE');
                     return (
-                      <div key={group.code} className="break-inside-avoid border border-slate-300 rounded-md overflow-hidden">
-                        <div className="bg-slate-100 px-3 py-2 border-b border-slate-300 flex flex-wrap items-center justify-between gap-2">
+                      <div key={group.code} className="border border-slate-300 rounded-md overflow-hidden print:overflow-visible print:rounded-none">
+                        <div className="print-break-after-avoid bg-slate-100 px-3 py-2 print:py-1 border-b border-slate-300 flex flex-wrap items-center justify-between gap-2">
                           <div>
                             <div className="text-xs font-extrabold text-slate-900 uppercase">
                               {group.label}
