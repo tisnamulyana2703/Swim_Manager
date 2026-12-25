@@ -33,7 +33,7 @@ import {
   PRESET_AGE_GROUPS_PER_AGE,
   PRESET_AGE_GROUPS_PRSI_KU
 } from '../data/sampleData';
-import { autoSeedEvent, manualLaneReassign } from '../utils/seeding';
+import { autoSeedEvent, manualLaneReassign, SeedingSummary } from '../utils/seeding';
 import { calculateBestSwimmers, calculateClubMedalTally, calculateEventResults } from '../utils/scoring';
 import { calculateAge, determineAgeGroup, generateRegisterNumber, parseTimeToMs, formatAgeGroupLabel, getEventAgeGroupCodes } from '../utils/timeUtils';
 import { 
@@ -152,7 +152,7 @@ interface SwimDataContextType {
   
   // Seeding Operations
   runAutoSeedingForEvent: (eventId: string) => void;
-  runAutoSeedingForAllEvents: () => void;
+  runAutoSeedingForAllEvents: (options?: { includeCompleted?: boolean }) => SeedingSummary;
   reassignLane: (eventId: string, fromHeat: number, fromLane: number, toHeat: number, toLane: number) => void;
 
   // Timekeeper & Results Operations
@@ -889,22 +889,32 @@ export const SwimDataProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   };
 
   // Seeding Operations
+  const buildEventSeedEntries = (eventId: string) => {
+    return athletes
+      .filter(a => a.registeredEvents.some(r => r.eventId === eventId))
+      .map(athlete => {
+        const reg = athlete.registeredEvents.find(r => r.eventId === eventId);
+        const rawSeed = (reg?.seedTime || '').trim();
+        const isZeroOrEmpty = !rawSeed || rawSeed.toUpperCase() === 'NT' || /^0{1,2}:00[.:]00$/.test(rawSeed);
+        const resolvedMs =
+          reg?.seedTimeMs && reg.seedTimeMs > 0
+            ? reg.seedTimeMs
+            : !isZeroOrEmpty
+              ? parseTimeToMs(rawSeed)
+              : 0;
+        return {
+          athlete,
+          seedTime: resolvedMs > 0 ? rawSeed : 'NT',
+          seedTimeMs: resolvedMs,
+        };
+      });
+  };
+
   const runAutoSeedingForEvent = (eventId: string) => {
     const event = events.find(e => e.id === eventId);
     if (!event) return;
 
-    // Find all athletes registered for this event
-    const entries = athletes
-      .filter(a => a.registeredEvents.some(r => r.eventId === eventId))
-      .map(athlete => {
-        const reg = athlete.registeredEvents.find(r => r.eventId === eventId);
-        return {
-          athlete,
-          seedTime: reg?.seedTime || 'NT',
-          seedTimeMs: reg?.seedTimeMs || 0,
-        };
-      });
-
+    const entries = buildEventSeedEntries(eventId);
     const heats = autoSeedEvent(
       event, 
       entries, 
@@ -928,44 +938,64 @@ export const SwimDataProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     }));
   };
 
-  const runAutoSeedingForAllEvents = () => {
-    setEvents(prev => {
-      const seeded = prev.map(event => {
-        const entries = athletes
-          .filter(a => a.registeredEvents.some(r => r.eventId === event.id))
-          .map(athlete => {
-            const reg = athlete.registeredEvents.find(r => r.eventId === event.id);
-            return {
-              athlete,
-              seedTime: reg?.seedTime || 'NT',
-              seedTimeMs: reg?.seedTimeMs || 0,
-            };
-          });
+  const runAutoSeedingForAllEvents = (options?: { includeCompleted?: boolean }): SeedingSummary => {
+    const includeCompleted = Boolean(options?.includeCompleted);
+    let seededEvents = 0;
+    let skippedCompletedEvents = 0;
+    let totalHeats = 0;
+    let totalSwimmers = 0;
+    const updatedDocs: SwimEvent[] = [];
 
-        const heats = autoSeedEvent(
-          event, 
-          entries, 
-          championship.poolLanes, 
-          championship.activeLanes, 
-          championship.customLaneOrder
-        );
-        return {
-          ...event,
-          heats,
-          status: heats.length > 0 ? (event.status === 'COMPLETED' ? ('COMPLETED' as const) : ('SEEDED' as const)) : ('NOT_SEEDED' as const),
-        };
-      });
-
-      try {
-        const batch = writeBatch(db);
-        seeded.forEach(ev => batch.set(doc(db, 'events', ev.id), cleanForFirestore(ev)));
-        batch.commit().catch(err => console.warn('Firestore all events seeding:', err));
-      } catch (err) {
-        console.warn(err);
+    const seeded = events.map(event => {
+      if (!includeCompleted && event.status === 'COMPLETED') {
+        skippedCompletedEvents += 1;
+        return event;
       }
 
-      return seeded;
+      const entries = buildEventSeedEntries(event.id);
+      const heats = autoSeedEvent(
+        event,
+        entries,
+        championship.poolLanes,
+        championship.activeLanes,
+        championship.customLaneOrder
+      );
+
+      if (heats.length > 0) {
+        seededEvents += 1;
+        totalHeats += heats.length;
+        totalSwimmers += entries.length;
+      }
+
+      const updated: SwimEvent = {
+        ...event,
+        heats,
+        status:
+          heats.length > 0
+            ? event.status === 'COMPLETED'
+              ? 'COMPLETED'
+              : 'SEEDED'
+            : 'NOT_SEEDED',
+      };
+      updatedDocs.push(updated);
+      return updated;
     });
+
+    setEvents(seeded);
+
+    try {
+      const CHUNK_SIZE = 400;
+      for (let i = 0; i < updatedDocs.length; i += CHUNK_SIZE) {
+        const chunk = updatedDocs.slice(i, i + CHUNK_SIZE);
+        const batch = writeBatch(db);
+        chunk.forEach(ev => batch.set(doc(db, 'events', ev.id), cleanForFirestore(ev)));
+        batch.commit().catch(err => console.warn('Firestore all events seeding:', err));
+      }
+    } catch (err) {
+      console.warn(err);
+    }
+
+    return { seededEvents, skippedCompletedEvents, totalHeats, totalSwimmers };
   };
 
   const reassignLane = (

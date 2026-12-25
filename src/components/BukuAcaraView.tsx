@@ -33,6 +33,7 @@ export const BukuAcaraView: React.FC = () => {
     clubs, 
     championship, 
     openPrintModal,
+    runAutoSeedingForEvent,
     runAutoSeedingForAllEvents,
     getEventAgeGroupsLabel,
     getStrokeLabel
@@ -41,6 +42,8 @@ export const BukuAcaraView: React.FC = () => {
   const [selectedSession, setSelectedSession] = useState<string>('ALL');
   const [activeSubTab, setActiveSubTab] = useState<'heats' | 'schedule' | 'officials'>('heats');
   const [searchQuery, setSearchQuery] = useState<string>('');
+  const [confirmSeedAll, setConfirmSeedAll] = useState<boolean>(false);
+  const [seedNotice, setSeedNotice] = useState<string | null>(null);
 
   const athleteMap = useMemo(() => new Map(athletes.map(a => [a.id, a])), [athletes]);
   const clubMap = useMemo(() => new Map(clubs.map(c => [c.id, c])), [clubs]);
@@ -52,10 +55,34 @@ export const BukuAcaraView: React.FC = () => {
     return Array.from(s).sort((a, b) => a - b);
   }, [events]);
 
-  // Unseeded events count
+  // Unseeded & seeded events count
   const unseededEvents = useMemo(() => {
     return events.filter(e => !e.heats || e.heats.length === 0);
   }, [events]);
+
+  const seededNonCompletedCount = useMemo(() => {
+    return events.filter(e => e.heats && e.heats.length > 0 && e.status !== 'COMPLETED').length;
+  }, [events]);
+
+  const executeSeedAll = () => {
+    const summary = runAutoSeedingForAllEvents();
+    setConfirmSeedAll(false);
+    const skippedNote = summary.skippedCompletedEvents > 0
+      ? ` (${summary.skippedCompletedEvents} nomor selesai dilewati)`
+      : '';
+    setSeedNotice(
+      `Seeding selesai untuk ${summary.seededEvents} nomor lomba (${summary.totalHeats} seri, ${summary.totalSwimmers} atlet)${skippedNote}. Seed time di seri akhir, NT di seri awal urut KU & nama A–Z dengan pemisahan klub sama per seri.`
+    );
+  };
+
+  const handleSeedAllClick = () => {
+    if (seededNonCompletedCount > 0) {
+      setConfirmSeedAll(true);
+      setSeedNotice(null);
+    } else {
+      executeSeedAll();
+    }
+  };
 
   // Events filtered by session and search
   const filteredEvents = useMemo(() => {
@@ -143,17 +170,19 @@ export const BukuAcaraView: React.FC = () => {
 
         {/* Primary Action Buttons */}
         <div className="flex flex-wrap items-center gap-2 sm:gap-3 shrink-0">
-          {unseededEvents.length > 0 && (
+          {events.length > 0 && (
             <button
-              onClick={() => {
-                runAutoSeedingForAllEvents();
-                alert(`Berhasil menjalankan auto-seeding untuk ${unseededEvents.length} nomor lomba!`);
-              }}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white shadow-2xs transition-colors cursor-pointer"
-              title="Otomatis susun seri dan alokasi lintasan untuk semua nomor yang belum di-seeding"
+              type="button"
+              onClick={handleSeedAllClick}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white shadow-2xs transition-colors cursor-pointer"
+              title="Generate seeding otomatis untuk semua nomor: Seed time di seri akhir, NT di seri awal urut KU & nama A-Z, diusahakan beda klub per seri"
             >
               <Sliders className="w-3.5 h-3.5" />
-              <span>Auto-Seeding Semua ({unseededEvents.length})</span>
+              <span>
+                {unseededEvents.length > 0
+                  ? `Generate Seeding Semua (${unseededEvents.length} belum)`
+                  : 'Generate Seeding Semua Nomor'}
+              </span>
             </button>
           )}
 
@@ -176,6 +205,56 @@ export const BukuAcaraView: React.FC = () => {
           </button>
         </div>
       </div>
+
+      {/* Inline Confirm Banner for Re-seeding All Events */}
+      {confirmSeedAll && (
+        <div className="bg-amber-50 border border-amber-300 rounded-xl px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs text-amber-950 print:hidden">
+          <div className="flex items-start gap-2">
+            <Info className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+            <div>
+              <p className="font-bold">
+                Susun ulang seri untuk semua nomor lomba yang belum selesai?
+              </p>
+              <p className="text-[11px] text-amber-800 mt-0.5">
+                Aturan: peserta ber-seed time di seri akhir (tercepat di seri terakhir), peserta NT di seri awal urut KU &amp; nama A–Z, dan diusahakan beda klub dalam satu seri.
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={executeSeedAll}
+              className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-bold cursor-pointer transition-colors"
+            >
+              Ya, Generate Semua
+            </button>
+            <button
+              type="button"
+              onClick={() => setConfirmSeedAll(false)}
+              className="px-3 py-1.5 rounded-lg bg-white border border-amber-300 hover:bg-amber-100 text-amber-900 font-semibold cursor-pointer transition-colors"
+            >
+              Batal
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Inline Notice Banner after Seeding */}
+      {seedNotice && (
+        <div className="bg-emerald-50 border border-emerald-300 rounded-xl px-4 py-2.5 flex items-center justify-between gap-3 text-xs text-emerald-950 print:hidden">
+          <div className="flex items-center gap-2">
+            <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+            <span className="font-semibold">{seedNotice}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setSeedNotice(null)}
+            className="text-emerald-700 hover:text-emerald-950 font-bold text-xs cursor-pointer shrink-0"
+          >
+            Tutup
+          </button>
+        </div>
+      )}
 
 
       {/* Filter and Sub-navigation Bar */}
@@ -373,9 +452,10 @@ export const BukuAcaraView: React.FC = () => {
                       <div className="p-5 bg-slate-50 border border-dashed border-slate-300 rounded-xl text-center text-xs text-slate-500">
                         <p className="font-medium">Nomor lomba ini belum disusun serinya (belum di-seeding).</p>
                         <button
+                          type="button"
                           onClick={() => {
-                            runAutoSeedingForAllEvents();
-                            alert(`Seeding berhasil dijalankan untuk nomor #${event.eventNumber}!`);
+                            runAutoSeedingForEvent(event.id);
+                            setSeedNotice(`Seeding berhasil dijalankan untuk nomor #${event.eventNumber} (${event.title}).`);
                           }}
                           className="mt-2 px-3 py-1 bg-sky-600 hover:bg-sky-700 text-white font-semibold rounded-md shadow-2xs transition-colors cursor-pointer"
                         >
@@ -408,7 +488,7 @@ export const BukuAcaraView: React.FC = () => {
                                   <th className="py-2.5 px-3 border-r border-slate-200">Nama Lengkap Atlet</th>
                                   <th className="py-2.5 px-3 text-center w-14 border-r border-slate-200">KU</th>
                                   <th className="py-2.5 px-3 border-r border-slate-200">Klub / Kontingen</th>
-                                  <th className="py-2.5 px-3 text-center font-mono w-44 whitespace-nowrap">Seed Time</th>
+                                  <th className="py-2.5 px-3 text-right font-mono w-28">Seed Time</th>
                                 </tr>
                               </thead>
                               <tbody className="divide-y divide-slate-200">
@@ -446,10 +526,8 @@ export const BukuAcaraView: React.FC = () => {
                                       </td>
 
                                       {/* Seed Time */}
-                                      <td className="py-2 px-3 text-center font-mono font-bold text-slate-900 tabular-nums whitespace-nowrap">
-                                        {!lane.seedTime || /^0{1,2}:00[.:]00$/.test(lane.seedTime.trim())
-                                          ? '_____ : _____ . _____'
-                                          : lane.seedTime}
+                                      <td className="py-2 px-3 text-right font-mono font-bold text-slate-900 tabular-nums">
+                                        {lane.seedTime || '00:00.00'}
                                       </td>
                                     </tr>
                                   );

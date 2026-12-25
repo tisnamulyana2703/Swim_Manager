@@ -30,6 +30,7 @@ export const SeedingView: React.FC = () => {
     selectedEventId, 
     setSelectedEventId, 
     runAutoSeedingForEvent, 
+    runAutoSeedingForAllEvents,
     reassignLane, 
     openPrintModal,
     setActiveTab 
@@ -37,6 +38,8 @@ export const SeedingView: React.FC = () => {
 
   const currentEvent = events.find(e => e.id === selectedEventId) || events[0];
   const [selectedHeatNumber, setSelectedHeatNumber] = useState<number>(1);
+  const [confirmSeedAll, setConfirmSeedAll] = useState<boolean>(false);
+  const [seedNotice, setSeedNotice] = useState<string | null>(null);
 
   // Manual Override Modal
   const [showOverrideModal, setShowOverrideModal] = useState(false);
@@ -77,7 +80,7 @@ export const SeedingView: React.FC = () => {
             Starting List & Pengaturan Seri (Auto-Seeding)
           </h1>
           <p className="text-xs text-slate-500">
-            Pola Alokasi Spearhead (Pusat-ke-Luar: 4-5-3-6-2-7-1-8) Standar World Aquatics & Akuatik Indonesia
+            Seed time di seri akhir (tercepat di seri terakhir, Spearhead tengah-ke-luar) · NT di seri awal urut KU &amp; nama A–Z, diusahakan beda klub per seri
           </p>
         </div>
 
@@ -98,14 +101,36 @@ export const SeedingView: React.FC = () => {
           </select>
 
           <button
+            type="button"
             onClick={() => {
               runAutoSeedingForEvent(currentEvent.id);
               setSelectedHeatNumber(1);
+              setSeedNotice(`Seeding berhasil disusun ulang untuk nomor #${currentEvent.eventNumber} (${currentEvent.title}).`);
             }}
-            className="flex items-center gap-1.5 px-3 py-1.5 bg-sky-600 hover:bg-sky-700 text-white text-xs font-semibold rounded-lg shadow-xs transition-colors"
+            className="flex items-center gap-1.5 px-3 py-1.5 bg-sky-600 hover:bg-sky-700 text-white text-xs font-semibold rounded-lg shadow-xs transition-colors cursor-pointer"
           >
             <RotateCcw className="w-3.5 h-3.5" />
-            <span>Generate Ulang Seeding</span>
+            <span>Generate Nomor Ini</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              const hasSeeded = events.some(e => e.heats.length > 0 && e.status !== 'COMPLETED');
+              if (hasSeeded) {
+                setConfirmSeedAll(true);
+                setSeedNotice(null);
+              } else {
+                const summary = runAutoSeedingForAllEvents();
+                setSelectedHeatNumber(1);
+                setSeedNotice(`Seeding selesai untuk ${summary.seededEvents} nomor lomba (${summary.totalHeats} seri, ${summary.totalSwimmers} atlet).`);
+              }
+            }}
+            className="flex items-center gap-1.5 px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold rounded-lg shadow-xs transition-colors cursor-pointer"
+            title="Generate seeding otomatis untuk seluruh nomor lomba sekaligus"
+          >
+            <Sliders className="w-3.5 h-3.5" />
+            <span>Generate Semua Nomor</span>
           </button>
 
           <button
@@ -136,6 +161,66 @@ export const SeedingView: React.FC = () => {
           </button>
         </div>
       </div>
+
+      {/* Inline Confirm Banner for Re-seeding All Events */}
+      {confirmSeedAll && (
+        <div className="bg-amber-50 border border-amber-300 rounded-xl px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs text-amber-950">
+          <div className="flex items-start gap-2">
+            <Info className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+            <div>
+              <p className="font-bold">
+                Generate ulang seeding untuk SEMUA nomor lomba yang belum selesai?
+              </p>
+              <p className="text-[11px] text-amber-800 mt-0.5">
+                Peserta ber-seed time ditempatkan di seri akhir (tercepat di seri terakhir), peserta NT di seri awal urut KU &amp; nama A–Z dengan pemisahan klub sama per seri.
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                const summary = runAutoSeedingForAllEvents();
+                setConfirmSeedAll(false);
+                setSelectedHeatNumber(1);
+                const skippedNote = summary.skippedCompletedEvents > 0
+                  ? ` (${summary.skippedCompletedEvents} nomor selesai dilewati)`
+                  : '';
+                setSeedNotice(
+                  `Seeding selesai untuk ${summary.seededEvents} nomor lomba (${summary.totalHeats} seri, ${summary.totalSwimmers} atlet)${skippedNote}.`
+                );
+              }}
+              className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-bold cursor-pointer transition-colors"
+            >
+              Ya, Generate Semua
+            </button>
+            <button
+              type="button"
+              onClick={() => setConfirmSeedAll(false)}
+              className="px-3 py-1.5 rounded-lg bg-white border border-amber-300 hover:bg-amber-100 text-amber-900 font-semibold cursor-pointer transition-colors"
+            >
+              Batal
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Inline Notice Banner after Seeding */}
+      {seedNotice && (
+        <div className="bg-emerald-50 border border-emerald-300 rounded-xl px-4 py-2.5 flex items-center justify-between gap-3 text-xs text-emerald-950">
+          <div className="flex items-center gap-2">
+            <CheckCircle className="w-4 h-4 text-emerald-600 shrink-0" />
+            <span className="font-semibold">{seedNotice}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setSeedNotice(null)}
+            className="text-emerald-700 hover:text-emerald-950 font-bold text-xs cursor-pointer shrink-0"
+          >
+            Tutup
+          </button>
+        </div>
+      )}
 
       {/* Event Details Ribbon */}
       <div className="bg-white rounded-xl border border-slate-200 p-4 flex flex-wrap items-center justify-between gap-4 shadow-xs">

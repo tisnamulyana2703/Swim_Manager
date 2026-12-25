@@ -4,6 +4,7 @@
  */
 
 import { Athlete, Heat, LaneAllocation, SwimEvent } from '../types/swim';
+import { getCategoryLetter } from './timeUtils';
 
 /**
  * Standard lane assignment pattern based on World Aquatics / FINA rules.
@@ -138,11 +139,54 @@ export function calculateHeatSizes(totalSwimmers: number, poolLanes: number): nu
   return heatSizes;
 }
 
+export interface SeedingSummary {
+  seededEvents: number;
+  skippedCompletedEvents: number;
+  totalHeats: number;
+  totalSwimmers: number;
+}
+
 /**
- * Execute automatic seeding according to standard World Aquatics Timed Finals rules.
- * Swimmers are sorted by seed time (fastest first).
- * The fastest swimmers are assigned to the last heat, with center-outward lane placement.
- * Respects activeLanes and customOrder configuration.
+ * Detect whether an entry has no valid seed time (NT / 00:00.00 / blank).
+ */
+export function isNoTimeEntry(entry: AthleteSeedEntry): boolean {
+  const cleaned = (entry.seedTime || '').trim().toUpperCase();
+  if (!entry.seedTimeMs || entry.seedTimeMs <= 0) return true;
+  if (!cleaned || cleaned === 'NT' || /^0{1,2}:00[.:]00$/.test(cleaned)) return true;
+  return false;
+}
+
+/**
+ * Numeric rank for Age Group / KU ordering from A -> Z (unknown placed last).
+ */
+function getKUSortRank(entry: AthleteSeedEntry): { rank: number; label: string } {
+  const letter = (getCategoryLetter(entry.athlete.ageGroup, entry.athlete.age) || '-').toUpperCase().trim();
+  if (/^[A-Z]$/.test(letter)) {
+    return { rank: letter.charCodeAt(0) - 65, label: letter };
+  }
+  const fallback = (entry.athlete.ageGroup || '').toUpperCase().trim();
+  if (!fallback || fallback === '-') return { rank: 999, label: 'ZZZ' };
+  return { rank: 100, label: fallback };
+}
+
+function compareByKUThenName(a: AthleteSeedEntry, b: AthleteSeedEntry): number {
+  const kuA = getKUSortRank(a);
+  const kuB = getKUSortRank(b);
+  if (kuA.rank !== kuB.rank) return kuA.rank - kuB.rank;
+  const labelCmp = kuA.label.localeCompare(kuB.label, 'id', { sensitivity: 'base' });
+  if (labelCmp !== 0) return labelCmp;
+  const nameCmp = (a.athlete.name || '').trim().localeCompare((b.athlete.name || '').trim(), 'id', { sensitivity: 'base' });
+  if (nameCmp !== 0) return nameCmp;
+  return a.athlete.id.localeCompare(b.athlete.id);
+}
+
+/**
+ * Execute automatic seeding according to championship rules:
+ * 1. Swimmers WITH seed time (seedTimeMs > 0) are placed in the LAST heats
+ *    (fastest swimmers in the final heat, assigned to center-outward spearhead lanes).
+ * 2. Swimmers WITHOUT seed time (NT / 00:00.00) are placed in the EARLY heats,
+ *    ordered by Age Group (KU) A-Z and Name A-Z, while spreading swimmers from
+ *    the same club across different heats whenever possible for fairer racing.
  */
 export function autoSeedEvent(
   event: SwimEvent,
@@ -155,73 +199,131 @@ export function autoSeedEvent(
     return [];
   }
 
-  // Determine active lane order
+  // Determine active lane order (spearhead center-outward) and ascending lane order
   const laneOrder = getLaneOrder(poolLanes, activeLanes, customOrder);
+  const ascendingLanes = [...laneOrder].sort((a, b) => a - b);
   const effectiveCapacity = Math.max(1, laneOrder.length);
 
-  // Sort entries: fastest time first (lowest seedTimeMs > 0). If seedTimeMs is 0 (NT), put at the end.
-  const sortedEntries = [...entries].sort((a, b) => {
-    if (a.seedTimeMs === 0 && b.seedTimeMs === 0) return a.athlete.name.localeCompare(b.athlete.name);
-    if (a.seedTimeMs === 0) return 1;
-    if (b.seedTimeMs === 0) return -1;
-    return a.seedTimeMs - b.seedTimeMs;
+  // Partition into timed entries vs NT entries
+  const timedEntries: AthleteSeedEntry[] = [];
+  const ntEntries: AthleteSeedEntry[] = [];
+
+  for (const entry of entries) {
+    if (isNoTimeEntry(entry)) {
+      ntEntries.push(entry);
+    } else {
+      timedEntries.push(entry);
+    }
+  }
+
+  // Fastest timed swimmers first; tie-break by KU & name A-Z
+  timedEntries.sort((a, b) => {
+    if (a.seedTimeMs !== b.seedTimeMs) return a.seedTimeMs - b.seedTimeMs;
+    return compareByKUThenName(a, b);
   });
 
-  const totalSwimmers = sortedEntries.length;
+  // NT swimmers sorted by KU A-Z, then athlete Name A-Z
+  ntEntries.sort(compareByKUThenName);
+
+  const totalSwimmers = entries.length;
   const heatSizes = calculateHeatSizes(totalSwimmers, effectiveCapacity);
   const totalHeats = heatSizes.length;
 
-  // Split sorted entries among heats.
-  // In Timed Finals:
-  // Heat 1 has the slowest swimmers.
-  // Last Heat (heat totalHeats) has the fastest swimmers.
-  const heatSwimmerGroups: AthleteSeedEntry[][] = [];
-  let currentIdx = totalSwimmers;
+  const heatTimedGroups: AthleteSeedEntry[][] = Array.from({ length: totalHeats }, () => []);
+  const heatNtGroups: AthleteSeedEntry[][] = Array.from({ length: totalHeats }, () => []);
+  const heatClubCounts: Map<string, number>[] = Array.from({ length: totalHeats }, () => new Map());
 
-  // We assign from the last heat (fastest) backwards
-  for (let h = totalHeats - 1; h >= 0; h--) {
-    const count = heatSizes[h];
-    const startIndex = Math.max(0, currentIdx - count);
-    const swimmersForThisHeat = sortedEntries.slice(startIndex, currentIdx);
-    heatSwimmerGroups[h] = swimmersForThisHeat;
-    currentIdx = startIndex;
+  const addClubCount = (heatIdx: number, clubId?: string) => {
+    const cleanClub = (clubId || '').trim();
+    if (!cleanClub) return;
+    const map = heatClubCounts[heatIdx];
+    map.set(cleanClub, (map.get(cleanClub) || 0) + 1);
+  };
+
+  // Step 1: Fill timed swimmers from the LAST heat backward (fastest in final heat!)
+  let timedCursor = 0;
+  for (let h = totalHeats - 1; h >= 0 && timedCursor < timedEntries.length; h--) {
+    const capacity = heatSizes[h];
+    const take = Math.min(capacity, timedEntries.length - timedCursor);
+    const slice = timedEntries.slice(timedCursor, timedCursor + take);
+    heatTimedGroups[h] = slice;
+    for (const entry of slice) {
+      addClubCount(h, entry.athlete.clubId);
+    }
+    timedCursor += take;
   }
 
+  // Step 2: Calculate remaining NT slots in each heat (early heats first)
+  const ntRemaining = heatSizes.map((cap, h) => Math.max(0, cap - heatTimedGroups[h].length));
+
+  // Assign NT swimmers in KU A-Z -> Name A-Z order, preferring the earliest heat
+  // with the fewest swimmers already from the same club.
+  for (const entry of ntEntries) {
+    const clubKey = (entry.athlete.clubId || '').trim();
+    let bestHeat = -1;
+    let bestClubCount = Infinity;
+
+    for (let h = 0; h < totalHeats; h++) {
+      if (ntRemaining[h] <= 0) continue;
+      const clubCount = clubKey ? (heatClubCounts[h].get(clubKey) || 0) : 0;
+
+      if (clubCount < bestClubCount) {
+        bestClubCount = clubCount;
+        bestHeat = h;
+        // Perfect match: earliest available heat with 0 athletes from same club
+        if (clubCount === 0) break;
+      }
+    }
+
+    if (bestHeat === -1) break;
+    heatNtGroups[bestHeat].push(entry);
+    ntRemaining[bestHeat] -= 1;
+    addClubCount(bestHeat, clubKey);
+  }
+
+  // Step 3: Build final Heat & LaneAllocation list
   const generatedHeats: Heat[] = [];
 
   for (let h = 0; h < totalHeats; h++) {
     const heatNumber = h + 1;
-    const swimmersInHeat = heatSwimmerGroups[h] || [];
-    
-    // Sort within heat: fastest swimmers first so they get optimal center lanes
-    const sortedInHeat = [...swimmersInHeat].sort((a, b) => {
-      if (a.seedTimeMs === 0 && b.seedTimeMs === 0) return 0;
-      if (a.seedTimeMs === 0) return 1;
-      if (b.seedTimeMs === 0) return -1;
-      return a.seedTimeMs - b.seedTimeMs;
+    const timedInHeat = [...heatTimedGroups[h]].sort((a, b) => {
+      if (a.seedTimeMs !== b.seedTimeMs) return a.seedTimeMs - b.seedTimeMs;
+      return compareByKUThenName(a, b);
     });
+    const ntInHeat = [...heatNtGroups[h]].sort(compareByKUThenName);
 
     const lanes: LaneAllocation[] = [];
 
-    // Assign swimmers to lanes according to spearhead lane order
-    for (let i = 0; i < sortedInHeat.length; i++) {
-      const entry = sortedInHeat[i];
-      const targetLane = laneOrder[i];
+    const createAllocation = (entry: AthleteSeedEntry, laneNumber: number): LaneAllocation => ({
+      heatNumber,
+      laneNumber,
+      athleteId: entry.athlete.id,
+      seedTime: entry.seedTime,
+      seedTimeMs: entry.seedTimeMs,
+      finalTime: null,
+      finalTimeMs: null,
+      status: 'PENDING',
+      rankInHeat: null,
+      rankInEvent: null,
+      points: 0,
+      isNewRecord: false,
+    });
 
-      lanes.push({
-        heatNumber,
-        laneNumber: targetLane,
-        athleteId: entry.athlete.id,
-        seedTime: entry.seedTime,
-        seedTimeMs: entry.seedTimeMs,
-        finalTime: null,
-        finalTimeMs: null,
-        status: 'PENDING',
-        rankInHeat: null,
-        rankInEvent: null,
-        points: 0,
-        isNewRecord: false,
-      });
+    if (timedInHeat.length === 0) {
+      // Pure NT heat: assign ascending lanes so KU & Name read cleanly A-Z top-to-bottom
+      for (let i = 0; i < ntInHeat.length; i++) {
+        lanes.push(createAllocation(ntInHeat[i], ascendingLanes[i]));
+      }
+    } else {
+      // Timed swimmers take center-outward spearhead lanes (fastest in center)
+      for (let i = 0; i < timedInHeat.length; i++) {
+        lanes.push(createAllocation(timedInHeat[i], laneOrder[i]));
+      }
+      // Any NT swimmers in a boundary mixed heat take remaining lanes sorted ascending (A-Z)
+      const remainingLanes = laneOrder.slice(timedInHeat.length).sort((a, b) => a - b);
+      for (let i = 0; i < ntInHeat.length; i++) {
+        lanes.push(createAllocation(ntInHeat[i], remainingLanes[i]));
+      }
     }
 
     // Sort lanes by laneNumber ascending (1, 2, 3...) for easy reading and pool deck presentation
