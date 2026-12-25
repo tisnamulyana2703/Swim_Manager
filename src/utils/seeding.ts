@@ -199,9 +199,8 @@ export function autoSeedEvent(
     return [];
   }
 
-  // Determine active lane order (spearhead center-outward) and ascending lane order
+  // Determine active lane order (spearhead center-outward)
   const laneOrder = getLaneOrder(poolLanes, activeLanes, customOrder);
-  const ascendingLanes = [...laneOrder].sort((a, b) => a - b);
   const effectiveCapacity = Math.max(1, laneOrder.length);
 
   // Partition into timed entries vs NT entries
@@ -253,35 +252,90 @@ export function autoSeedEvent(
     timedCursor += take;
   }
 
-  // Step 2: Calculate remaining NT slots in each heat (early heats first)
+  // Step 2: Assign NT swimmers strictly in KU A-Z -> Name A-Z order across early heats first
+  // so older KUs are always placed in later heats and never pushed earlier by younger KUs.
   const ntRemaining = heatSizes.map((cap, h) => Math.max(0, cap - heatTimedGroups[h].length));
+  let ntCursor = 0;
 
-  // Assign NT swimmers in KU A-Z -> Name A-Z order, preferring the earliest heat
-  // with the fewest swimmers already from the same club.
-  for (const entry of ntEntries) {
-    const clubKey = (entry.athlete.clubId || '').trim();
-    let bestHeat = -1;
-    let bestClubCount = Infinity;
-
-    for (let h = 0; h < totalHeats; h++) {
-      if (ntRemaining[h] <= 0) continue;
-      const clubCount = clubKey ? (heatClubCounts[h].get(clubKey) || 0) : 0;
-
-      if (clubCount < bestClubCount) {
-        bestClubCount = clubCount;
-        bestHeat = h;
-        // Perfect match: earliest available heat with 0 athletes from same club
-        if (clubCount === 0) break;
-      }
+  for (let h = 0; h < totalHeats && ntCursor < ntEntries.length; h++) {
+    const take = Math.min(ntRemaining[h], ntEntries.length - ntCursor);
+    if (take <= 0) continue;
+    const slice = ntEntries.slice(ntCursor, ntCursor + take);
+    heatNtGroups[h] = slice;
+    for (const entry of slice) {
+      addClubCount(h, entry.athlete.clubId);
     }
-
-    if (bestHeat === -1) break;
-    heatNtGroups[bestHeat].push(entry);
-    ntRemaining[bestHeat] -= 1;
-    addClubCount(bestHeat, clubKey);
+    ntCursor += take;
   }
 
-  // Step 3: Build final Heat & LaneAllocation list
+  // Step 2b: Same-KU club-balancing pass.
+  // Swap two NT swimmers from different heats ONLY when they share the EXACT same KU
+  // (preserving strict KU ordering from early heats to final heat) and swapping
+  // strictly reduces same-club concentration across heats (sum-of-squares delta < 0).
+  const getClubCount = (heatIdx: number, clubId?: string): number => {
+    const key = (clubId || '').trim();
+    if (!key) return 0;
+    return heatClubCounts[heatIdx].get(key) || 0;
+  };
+  const adjustClubCount = (heatIdx: number, clubId: string | undefined, delta: number) => {
+    const key = (clubId || '').trim();
+    if (!key) return;
+    const map = heatClubCounts[heatIdx];
+    const next = (map.get(key) || 0) + delta;
+    if (next <= 0) map.delete(key);
+    else map.set(key, next);
+  };
+
+  let improved = true;
+  let guard = 0;
+  while (improved && guard < 200) {
+    improved = false;
+    guard += 1;
+
+    for (let h1 = 0; h1 < totalHeats; h1++) {
+      for (let i = 0; i < heatNtGroups[h1].length; i++) {
+        const u = heatNtGroups[h1][i];
+        const cU = (u.athlete.clubId || '').trim();
+        if (!cU || getClubCount(h1, cU) <= 1) continue;
+        const kuU = getKUSortRank(u);
+
+        for (let h2 = 0; h2 < totalHeats; h2++) {
+          if (h2 === h1) continue;
+          for (let j = 0; j < heatNtGroups[h2].length; j++) {
+            const v = heatNtGroups[h2][j];
+            const cV = (v.athlete.clubId || '').trim();
+            if (cV === cU) continue;
+            const kuV = getKUSortRank(v);
+            if (kuU.rank !== kuV.rank || kuU.label !== kuV.label) continue;
+
+            const h1U = getClubCount(h1, cU);
+            const h1V = getClubCount(h1, cV);
+            const h2U = getClubCount(h2, cU);
+            const h2V = getClubCount(h2, cV);
+
+            const delta = 2 * ((h1V - h1U) + (h2U - h2V) + 2);
+            if (delta < 0) {
+              heatNtGroups[h1][i] = v;
+              heatNtGroups[h2][j] = u;
+              adjustClubCount(h1, cU, -1);
+              adjustClubCount(h1, cV, 1);
+              adjustClubCount(h2, cU, 1);
+              adjustClubCount(h2, cV, -1);
+              improved = true;
+              break;
+            }
+          }
+          if (improved) break;
+        }
+        if (improved) break;
+      }
+      if (improved) break;
+    }
+  }
+
+  // Step 3: Build final Heat & LaneAllocation list using CENTER-FIRST lane priority.
+  // E.g. 4 swimmers in a 6-lane pool -> lanes 2, 3, 4, 5 (lanes 1 & 6 left empty).
+  // E.g. 4 swimmers in an 8-lane pool -> lanes 3, 4, 5, 6 (lanes 1, 2, 7, 8 left empty).
   const generatedHeats: Heat[] = [];
 
   for (let h = 0; h < totalHeats; h++) {
@@ -310,19 +364,22 @@ export function autoSeedEvent(
     });
 
     if (timedInHeat.length === 0) {
-      // Pure NT heat: assign ascending lanes so KU & Name read cleanly A-Z top-to-bottom
+      // Pure NT heat: select the center N lanes, then place swimmers ordered KU & Name A-Z
+      const centerLanes = laneOrder.slice(0, ntInHeat.length).sort((a, b) => a - b);
       for (let i = 0; i < ntInHeat.length; i++) {
-        lanes.push(createAllocation(ntInHeat[i], ascendingLanes[i]));
+        lanes.push(createAllocation(ntInHeat[i], centerLanes[i]));
       }
     } else {
       // Timed swimmers take center-outward spearhead lanes (fastest in center)
       for (let i = 0; i < timedInHeat.length; i++) {
         lanes.push(createAllocation(timedInHeat[i], laneOrder[i]));
       }
-      // Any NT swimmers in a boundary mixed heat take remaining lanes sorted ascending (A-Z)
-      const remainingLanes = laneOrder.slice(timedInHeat.length).sort((a, b) => a - b);
+      // Any NT swimmers in a boundary mixed heat take the next closest-to-center lanes (sorted ascending A-Z)
+      const remainingCenterLanes = laneOrder
+        .slice(timedInHeat.length, timedInHeat.length + ntInHeat.length)
+        .sort((a, b) => a - b);
       for (let i = 0; i < ntInHeat.length; i++) {
-        lanes.push(createAllocation(ntInHeat[i], remainingLanes[i]));
+        lanes.push(createAllocation(ntInHeat[i], remainingCenterLanes[i]));
       }
     }
 

@@ -56,7 +56,17 @@ export const SeedingView: React.FC = () => {
 
   const currentHeat = currentEvent.heats.find(h => h.heatNumber === selectedHeatNumber) || currentEvent.heats[0];
   const totalHeats = currentEvent.heats.length;
-  const laneOrder = getLaneOrder(championship.poolLanes);
+  const laneOrder = getLaneOrder(
+    championship.poolLanes,
+    championship.activeLanes,
+    championship.customLaneOrder
+  );
+  const centerLanes =
+    championship.poolLanes === 6
+      ? [3, 4]
+      : championship.poolLanes === 10
+        ? [5, 6]
+        : [4, 5];
 
   const handleOpenSwapModal = (laneNum: number) => {
     setFromLane(laneNum);
@@ -293,7 +303,7 @@ export const SeedingView: React.FC = () => {
           <div className="flex items-center gap-3 text-xs text-slate-400">
             <div className="flex items-center gap-1.5">
               <span className="w-2.5 h-2.5 rounded-full bg-sky-500"></span>
-              <span>Lintasan Utama (4 & 5)</span>
+              <span>Lintasan Utama ({centerLanes[0]} &amp; {centerLanes[1]})</span>
             </div>
             <div className="flex items-center gap-1.5">
               <span className="w-2.5 h-2.5 rounded-full bg-slate-700"></span>
@@ -309,7 +319,7 @@ export const SeedingView: React.FC = () => {
             const laneAlloc = currentHeat?.lanes.find(l => l.laneNumber === laneNum);
             const athlete = laneAlloc ? athleteMap.get(laneAlloc.athleteId) : null;
             const club = athlete ? clubMap.get(athlete.clubId) : null;
-            const isCenterLane = laneNum === 4 || laneNum === 5;
+            const isCenterLane = centerLanes.includes(laneNum);
             const isLaneActive = !championship.activeLanes || championship.activeLanes.includes(laneNum);
             const colorInfo = getDefaultLaneColor(laneNum, championship.poolLanes);
             const laneDetail = championship.laneDetails?.[laneNum];
