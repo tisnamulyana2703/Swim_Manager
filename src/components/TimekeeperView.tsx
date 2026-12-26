@@ -6,19 +6,12 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useSwimData } from '../context/SwimDataContext';
 import { SwimmerStatus } from '../types/swim';
-import { OFFICIAL_DQ_RULES, formatMsToTime, parseTimeToMs, splitTimeComponents, combineTimeComponents } from '../utils/timeUtils';
+import { OFFICIAL_DQ_RULES, splitTimeComponents, combineTimeComponents } from '../utils/timeUtils';
 import { 
-  Play, 
-  Pause, 
-  RotateCcw, 
-  Check, 
   AlertTriangle, 
   Save, 
-  Timer, 
   X, 
-  Sparkles,
-  ChevronRight,
-  ChevronLeft
+  ChevronRight
 } from 'lucide-react';
 
 export const TimekeeperView: React.FC = () => {
@@ -54,12 +47,6 @@ export const TimekeeperView: React.FC = () => {
   // DQ Modal state
   const [activeDQLane, setActiveDQLane] = useState<number | null>(null);
 
-  // Digital Stopwatch Simulator
-  const [stopwatchRunning, setStopwatchRunning] = useState(false);
-  const [stopwatchTimeMs, setStopwatchTimeMs] = useState(0);
-  const stopwatchRef = useRef<number | null>(null);
-  const startTimeRef = useRef<number>(0);
-
   const athleteMap = new Map(athletes.map(a => [a.id, a]));
   const clubMap = new Map(clubs.map(c => [c.id, c]));
 
@@ -77,13 +64,20 @@ export const TimekeeperView: React.FC = () => {
     const initialReasons: Record<number, string> = {};
 
     currentHeat.lanes.forEach(lane => {
-      const timeVal = lane.finalTime || '00:00.00';
-      initialTimes[lane.laneNumber] = timeVal;
+      const rawFinal = (lane.finalTime || '').trim();
+      const isEmptyOrZero = !rawFinal || /^0{1,2}:00[.:]00$/.test(rawFinal);
+      initialTimes[lane.laneNumber] = isEmptyOrZero ? '' : rawFinal;
 
-      const parts = splitTimeComponents(timeVal);
-      initialMin[lane.laneNumber] = parts.minutes || '00';
-      initialSec[lane.laneNumber] = parts.seconds || '00';
-      initialCenti[lane.laneNumber] = parts.centiseconds || '00';
+      if (isEmptyOrZero) {
+        initialMin[lane.laneNumber] = '';
+        initialSec[lane.laneNumber] = '';
+        initialCenti[lane.laneNumber] = '';
+      } else {
+        const parts = splitTimeComponents(rawFinal);
+        initialMin[lane.laneNumber] = parts.minutes === '00' ? '' : (parts.minutes || '');
+        initialSec[lane.laneNumber] = parts.seconds || '';
+        initialCenti[lane.laneNumber] = parts.centiseconds || '';
+      }
 
       initialStatuses[lane.laneNumber] = lane.status === 'PENDING' ? 'OK' : lane.status;
       if (lane.dqRuleCode) initialRules[lane.laneNumber] = lane.dqRuleCode;
@@ -99,40 +93,9 @@ export const TimekeeperView: React.FC = () => {
     setLaneDQReasons(initialReasons);
   }, [currentEvent?.id, selectedHeatNumber]);
 
-  // Stopwatch timer interval
-  useEffect(() => {
-    if (stopwatchRunning) {
-      startTimeRef.current = performance.now() - stopwatchTimeMs;
-      const interval = window.setInterval(() => {
-        setStopwatchTimeMs(Math.round(performance.now() - startTimeRef.current));
-      }, 10);
-      stopwatchRef.current = interval;
-    } else {
-      if (stopwatchRef.current) {
-        window.clearInterval(stopwatchRef.current);
-      }
-    }
-    return () => {
-      if (stopwatchRef.current) window.clearInterval(stopwatchRef.current);
-    };
-  }, [stopwatchRunning]);
-
   if (!currentEvent) {
     return <div className="p-8 text-center text-slate-400">Tidak ada nomor lomba.</div>;
   }
-
-  const handleStartStopwatch = () => {
-    setStopwatchRunning(true);
-  };
-
-  const handlePauseStopwatch = () => {
-    setStopwatchRunning(false);
-  };
-
-  const handleResetStopwatch = () => {
-    setStopwatchRunning(false);
-    setStopwatchTimeMs(0);
-  };
 
   // Synchronize split inputs to laneTimes and status
   const updateCombinedTime = (laneNumber: number, m: string, s: string, c: string) => {
@@ -172,10 +135,10 @@ export const TimekeeperView: React.FC = () => {
   };
 
   const handleClearLaneTime = (laneNumber: number) => {
-    setLaneMin(prev => ({ ...prev, [laneNumber]: '00' }));
-    setLaneSec(prev => ({ ...prev, [laneNumber]: '00' }));
-    setLaneCenti(prev => ({ ...prev, [laneNumber]: '00' }));
-    setLaneTimes(prev => ({ ...prev, [laneNumber]: '00:00.00' }));
+    setLaneMin(prev => ({ ...prev, [laneNumber]: '' }));
+    setLaneSec(prev => ({ ...prev, [laneNumber]: '' }));
+    setLaneCenti(prev => ({ ...prev, [laneNumber]: '' }));
+    setLaneTimes(prev => ({ ...prev, [laneNumber]: '' }));
   };
 
   const handleKeyDown = (
@@ -195,18 +158,6 @@ export const TimekeeperView: React.FC = () => {
     } else if (e.key === 'ArrowLeft') {
       if (field === 'centi') secInputRefs.current[laneNumber]?.focus();
       else if (field === 'sec') minInputRefs.current[laneNumber]?.focus();
-    }
-  };
-
-  const handleCaptureLaneTouch = (laneNumber: number) => {
-    if (stopwatchTimeMs > 0) {
-      const formatted = formatMsToTime(stopwatchTimeMs);
-      const parts = splitTimeComponents(formatted);
-      setLaneMin(prev => ({ ...prev, [laneNumber]: parts.minutes }));
-      setLaneSec(prev => ({ ...prev, [laneNumber]: parts.seconds }));
-      setLaneCenti(prev => ({ ...prev, [laneNumber]: parts.centiseconds }));
-      setLaneTimes(prev => ({ ...prev, [laneNumber]: formatted }));
-      setLaneStatuses(prev => ({ ...prev, [laneNumber]: 'OK' }));
     }
   };
 
@@ -285,49 +236,6 @@ export const TimekeeperView: React.FC = () => {
           >
             <Save className="w-4 h-4" />
             <span>Simpan Hasil Seri</span>
-          </button>
-        </div>
-      </div>
-
-      {/* Multi-Lane Electronic Stopwatch / Manual Timer Station */}
-      <div className="bg-slate-900 text-white rounded-2xl border border-slate-800 p-4 sm:p-5 shadow-lg flex flex-col md:flex-row md:items-center justify-between gap-6">
-        <div className="space-y-1">
-          <span className="text-[10px] font-bold uppercase tracking-wider text-sky-400 block">
-            Stopwatch Resmi Pengatur Waktu Perlombaan
-          </span>
-          <div className="text-3xl sm:text-4xl font-mono font-extrabold text-white tracking-wider tabular-nums">
-            {formatMsToTime(stopwatchTimeMs, true)}
-          </div>
-          <span className="text-xs text-slate-400">
-            Aba-aba start resmi & panduan pencatatan waktu perenang
-          </span>
-        </div>
-
-        <div className="flex items-center gap-2">
-          {!stopwatchRunning ? (
-            <button
-              onClick={handleStartStopwatch}
-              className="flex items-center gap-2 px-4 py-2.5 bg-emerald-500 hover:bg-emerald-600 text-white font-bold text-xs rounded-xl transition-colors cursor-pointer"
-            >
-              <Play className="w-4 h-4 fill-white" />
-              <span>Aba-aba Start (Mulai)</span>
-            </button>
-          ) : (
-            <button
-              onClick={handlePauseStopwatch}
-              className="flex items-center gap-2 px-4 py-2.5 bg-amber-500 hover:bg-amber-600 text-white font-bold text-xs rounded-xl transition-colors cursor-pointer"
-            >
-              <Pause className="w-4 h-4 fill-white" />
-              <span>Jeda Timer</span>
-            </button>
-          )}
-
-          <button
-            onClick={handleResetStopwatch}
-            className="flex items-center gap-1.5 px-3 py-2.5 bg-slate-800 hover:bg-slate-700 text-slate-300 font-medium text-xs rounded-xl border border-slate-700 transition-colors cursor-pointer"
-          >
-            <RotateCcw className="w-4 h-4" />
-            <span>Reset</span>
           </button>
         </div>
       </div>
@@ -429,7 +337,7 @@ export const TimekeeperView: React.FC = () => {
                               disabled={currentStatus !== 'OK'}
                               onChange={e => handleMinChange(lane.laneNumber, e.target.value)}
                               onKeyDown={e => handleKeyDown(e, lane.laneNumber, 'min')}
-                              placeholder="00"
+                              placeholder=""
                               title="Menit (0-59)"
                               className="w-11 px-1 py-1.5 text-center text-xs font-mono font-bold bg-white border border-slate-300 rounded-md focus:border-sky-500 focus:bg-sky-50/40 focus:outline-hidden disabled:bg-slate-100 disabled:text-slate-400 tabular-nums shadow-2xs"
                             />
@@ -449,7 +357,7 @@ export const TimekeeperView: React.FC = () => {
                               disabled={currentStatus !== 'OK'}
                               onChange={e => handleSecChange(lane.laneNumber, e.target.value)}
                               onKeyDown={e => handleKeyDown(e, lane.laneNumber, 'sec')}
-                              placeholder="00"
+                              placeholder=""
                               title="Detik (0-59)"
                               className="w-11 px-1 py-1.5 text-center text-xs font-mono font-bold bg-white border border-slate-300 rounded-md focus:border-sky-500 focus:bg-sky-50/40 focus:outline-hidden disabled:bg-slate-100 disabled:text-slate-400 tabular-nums shadow-2xs"
                             />
@@ -469,7 +377,7 @@ export const TimekeeperView: React.FC = () => {
                               disabled={currentStatus !== 'OK'}
                               onChange={e => handleCentiChange(lane.laneNumber, e.target.value)}
                               onKeyDown={e => handleKeyDown(e, lane.laneNumber, 'centi')}
-                              placeholder="00"
+                              placeholder=""
                               title="Perseratus Detik (0-99)"
                               className="w-11 px-1 py-1.5 text-center text-xs font-mono font-bold bg-white border border-slate-300 rounded-md focus:border-sky-500 focus:bg-sky-50/40 focus:outline-hidden disabled:bg-slate-100 disabled:text-slate-400 tabular-nums shadow-2xs"
                             />
