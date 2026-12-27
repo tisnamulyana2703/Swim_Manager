@@ -220,6 +220,10 @@ export interface ChampionshipInfo {
   laneDetails?: Record<number, LaneDetailConfig>;
   officialMinutesNumber: string;
   officialNotes: string;
+  letterheadLogoLeft?: string;
+  letterheadLogoRight?: string;
+  letterheadLogoLeftSize?: number;
+  letterheadLogoRightSize?: number;
   isLocked: boolean;
 }
 

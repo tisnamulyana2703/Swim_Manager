@@ -11,7 +11,8 @@ import {
   AlertTriangle, 
   Save, 
   X, 
-  ChevronRight
+  ChevronRight,
+  Printer
 } from 'lucide-react';
 
 export const TimekeeperView: React.FC = () => {
@@ -231,6 +232,17 @@ export const TimekeeperView: React.FC = () => {
           )}
 
           <button
+            type="button"
+            onClick={() => openPrintModal('result_sheet', currentEvent.id)}
+            className="flex items-center gap-1.5 px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold rounded-lg shadow-xs transition-colors cursor-pointer"
+            title={`Cetak hasil resmi untuk nomor #${currentEvent.eventNumber}: ${currentEvent.title}`}
+          >
+            <Printer className="w-4 h-4 text-sky-400" />
+            <span>Cetak Hasil</span>
+          </button>
+
+          <button
+            type="button"
             onClick={handleSaveAll}
             className="flex items-center gap-1.5 px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold rounded-lg shadow-xs transition-colors cursor-pointer"
           >

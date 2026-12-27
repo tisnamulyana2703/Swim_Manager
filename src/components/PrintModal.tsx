@@ -16,6 +16,7 @@ import {
 import { groupBestSwimmersByAgeGroup, matchesSwimmerAgeGroup } from '../utils/scoring';
 import { Printer, X, Download, Filter, Sparkles, Edit3 } from 'lucide-react';
 import { SwimEvent } from '../types/swim';
+import { LetterheadBanner } from './LetterheadBanner';
 
 export const PrintModal: React.FC = () => {
   const { 
@@ -44,11 +45,11 @@ export const PrintModal: React.FC = () => {
   const [selectedNomorEventId, setSelectedNomorEventId] = useState<string>('ALL');
   const [bestSwimmerKUFilter, setBestSwimmerKUFilter] = useState<string>('ALL');
   const [bestSwimmerGenderFilter, setBestSwimmerGenderFilter] = useState<'ALL' | 'MALE' | 'FEMALE'>('ALL');
+  const [bestSwimmerTopLimit, setBestSwimmerTopLimit] = useState<'ALL' | 'TOP3'>('ALL');
   const [contactName, setContactName] = useState<string>('Sekretariat Panitia Pelaksana');
   const [contactEmail, setContactEmail] = useState<string>('');
   const [contactPhone, setContactPhone] = useState<string>('');
   const [showEditContact, setShowEditContact] = useState<boolean>(false);
-  const [pageOrientation, setPageOrientation] = useState<'landscape' | 'portrait'>('landscape');
   const [bukuAcaraSession, setBukuAcaraSession] = useState<string>('ALL');
 
   const clubMap = useMemo(() => new Map(clubs.map(c => [c.id, c])), [clubs]);
@@ -107,8 +108,15 @@ export const PrintModal: React.FC = () => {
   }, [bestSwimmers, bestSwimmerKUFilter, bestSwimmerGenderFilter, customAgeGroups]);
 
   const groupedBestSwimmersForPrint = useMemo(() => {
-    return groupBestSwimmersByAgeGroup(filteredBestSwimmersForPrint, customAgeGroups, getAgeGroupLabel);
-  }, [filteredBestSwimmersForPrint, customAgeGroups, getAgeGroupLabel]);
+    const groups = groupBestSwimmersByAgeGroup(filteredBestSwimmersForPrint, customAgeGroups, getAgeGroupLabel);
+    if (bestSwimmerTopLimit === 'TOP3') {
+      return groups.map(group => ({
+        ...group,
+        swimmers: group.swimmers.slice(0, 3),
+      }));
+    }
+    return groups;
+  }, [filteredBestSwimmersForPrint, customAgeGroups, getAgeGroupLabel, bestSwimmerTopLimit]);
 
   // Statistics of athletes and registered event entries for every club
   const clubEntryStats = useMemo(() => {
@@ -208,10 +216,9 @@ export const PrintModal: React.FC = () => {
     };
   }, [clubs, athletes]);
 
-  // Synchronize club/event selection and page orientation on open
+  // Synchronize club/event selection on open
   useEffect(() => {
     if (activePrintDoc === 'entry_list' || activePrintDoc === 'nomor_list' || activePrintDoc === 'start_list' || activePrintDoc === 'start_list_all' || activePrintDoc === 'buku_acara') {
-      setPageOrientation('landscape');
       if (activePrintDoc === 'nomor_list') {
         if (printTargetEventId) {
           setSelectedNomorEventId(printTargetEventId);
@@ -226,12 +233,10 @@ export const PrintModal: React.FC = () => {
           setSelectedClubId('ALL');
         }
       }
-    } else {
-      setPageOrientation('portrait');
-      if (activePrintDoc === 'best_swimmer') {
-        setBestSwimmerKUFilter(printTargetAgeGroup || 'ALL');
-        setBestSwimmerGenderFilter('ALL');
-      }
+    } else if (activePrintDoc === 'best_swimmer') {
+      setBestSwimmerKUFilter(printTargetAgeGroup || 'ALL');
+      setBestSwimmerGenderFilter('ALL');
+      setBestSwimmerTopLimit('ALL');
     }
   }, [activePrintDoc, printTargetEventId, printTargetClubId, printTargetAgeGroup, clubs]);
 
@@ -554,8 +559,8 @@ export const PrintModal: React.FC = () => {
       <style>{`
         @media print {
           @page {
-            size: ${pageOrientation === 'landscape' ? 'A4 landscape' : 'A4 portrait'};
-            margin: 0.5cm 0.5cm 0.5cm 1cm;
+            size: A4 portrait;
+            margin: 1.5cm 1cm 1cm 1.5cm;
           }
           html, body {
             background: #ffffff !important;
@@ -630,6 +635,12 @@ export const PrintModal: React.FC = () => {
             overflow-wrap: break-word !important;
             word-break: break-word !important;
           }
+          .print-best-swimmers-table td.print-nowrap-cell,
+          .print-best-swimmers-table th.print-nowrap-cell {
+            white-space: nowrap !important;
+            overflow-wrap: normal !important;
+            word-break: normal !important;
+          }
           .print-entry-list-table th,
           .print-nomor-list-table th,
           .print-start-list-table th {
@@ -666,7 +677,7 @@ export const PrintModal: React.FC = () => {
       {/* Container - wider for entry list, nomor list, and start list table preview */}
       <div className={`bg-white rounded-2xl w-full shadow-2xl border border-slate-300 overflow-hidden my-4 max-h-[94vh] flex flex-col print:shadow-none print:border-none print:rounded-none print:my-0 print:mx-0 print:max-h-none print:max-w-none print:w-full print:overflow-visible print:bg-white ${
         (activePrintDoc === 'entry_list' || activePrintDoc === 'nomor_list' || activePrintDoc === 'start_list' || activePrintDoc === 'start_list_all' || activePrintDoc === 'buku_acara')
-          ? (pageOrientation === 'landscape' ? 'max-w-[96vw] xl:max-w-[1360px]' : 'max-w-5xl') 
+          ? 'max-w-5xl'
           : 'max-w-4xl'
       }`}>
         
@@ -687,7 +698,7 @@ export const PrintModal: React.FC = () => {
             </span>
             {(activePrintDoc === 'entry_list' || activePrintDoc === 'nomor_list' || activePrintDoc === 'start_list' || activePrintDoc === 'start_list_all' || activePrintDoc === 'buku_acara') && (
               <span className="hidden md:inline-flex items-center text-[10.5px] font-semibold bg-sky-950 border border-sky-600/60 text-sky-300 px-2 py-0.5 rounded-full">
-                A4 {pageOrientation === 'landscape' ? 'Lanskap (Pas Lebar Halaman)' : 'Potret'}
+                A4 Potret (Pas Lebar Halaman)
               </span>
             )}
           </div>
@@ -696,30 +707,6 @@ export const PrintModal: React.FC = () => {
             {/* Entry List Controls */}
             {activePrintDoc === 'entry_list' && (
               <>
-                {/* Orientation Selector */}
-                <div className="flex items-center bg-slate-800 rounded-lg p-0.5 text-xs border border-slate-700">
-                  <button
-                    type="button"
-                    onClick={() => setPageOrientation('landscape')}
-                    className={`px-2.5 py-1 rounded-md text-xs font-semibold transition-colors cursor-pointer ${
-                      pageOrientation === 'landscape' ? 'bg-sky-500 text-white font-bold shadow-xs' : 'text-slate-300 hover:text-white'
-                    }`}
-                    title="Cetak format A4 Lanskap (Lebar Penuh)"
-                  >
-                    A4 Lanskap
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setPageOrientation('portrait')}
-                    className={`px-2.5 py-1 rounded-md text-xs font-semibold transition-colors cursor-pointer ${
-                      pageOrientation === 'portrait' ? 'bg-sky-500 text-white font-bold shadow-xs' : 'text-slate-300 hover:text-white'
-                    }`}
-                    title="Cetak format A4 Potret (Tegak)"
-                  >
-                    A4 Potret
-                  </button>
-                </div>
-
                 <div className="flex items-center gap-1.5 bg-slate-800 rounded-lg px-2.5 py-1 text-xs">
                   <span className="text-slate-400">Pilih Klub:</span>
                   <select
@@ -764,30 +751,6 @@ export const PrintModal: React.FC = () => {
             {/* Nomor List Controls */}
             {activePrintDoc === 'nomor_list' && (
               <>
-                {/* Orientation Selector */}
-                <div className="flex items-center bg-slate-800 rounded-lg p-0.5 text-xs border border-slate-700">
-                  <button
-                    type="button"
-                    onClick={() => setPageOrientation('landscape')}
-                    className={`px-2.5 py-1 rounded-md text-xs font-semibold transition-colors cursor-pointer ${
-                      pageOrientation === 'landscape' ? 'bg-red-600 text-white font-bold shadow-xs' : 'text-slate-300 hover:text-white'
-                    }`}
-                    title="Cetak format A4 Lanskap (Lebar Penuh)"
-                  >
-                    A4 Lanskap
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setPageOrientation('portrait')}
-                    className={`px-2.5 py-1 rounded-md text-xs font-semibold transition-colors cursor-pointer ${
-                      pageOrientation === 'portrait' ? 'bg-red-600 text-white font-bold shadow-xs' : 'text-slate-300 hover:text-white'
-                    }`}
-                    title="Cetak format A4 Potret (Tegak)"
-                  >
-                    A4 Potret
-                  </button>
-                </div>
-
                 {/* Event Selector */}
                 <div className="flex items-center gap-1.5 bg-slate-800 rounded-lg px-2.5 py-1 text-xs">
                   <span className="text-slate-400">Pilih Nomor:</span>
@@ -819,30 +782,6 @@ export const PrintModal: React.FC = () => {
 
             {(activePrintDoc === 'start_list' || activePrintDoc === 'start_list_all' || activePrintDoc === 'buku_acara') && (
               <>
-                {/* Orientation Selector */}
-                <div className="flex items-center bg-slate-800 rounded-lg p-0.5 text-xs border border-slate-700">
-                  <button
-                    type="button"
-                    onClick={() => setPageOrientation('landscape')}
-                    className={`px-2.5 py-1 rounded-md text-xs font-semibold transition-colors cursor-pointer ${
-                      pageOrientation === 'landscape' ? 'bg-sky-500 text-white font-bold shadow-xs' : 'text-slate-300 hover:text-white'
-                    }`}
-                    title="Cetak format A4 Lanskap (Lebar Penuh)"
-                  >
-                    A4 Lanskap
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setPageOrientation('portrait')}
-                    className={`px-2.5 py-1 rounded-md text-xs font-semibold transition-colors cursor-pointer ${
-                      pageOrientation === 'portrait' ? 'bg-sky-500 text-white font-bold shadow-xs' : 'text-slate-300 hover:text-white'
-                    }`}
-                    title="Cetak format A4 Potret (Tegak)"
-                  >
-                    A4 Potret
-                  </button>
-                </div>
-
                 {/* Session filter for Buku Acara */}
                 {(activePrintDoc === 'start_list_all' || activePrintDoc === 'buku_acara') && allSessions.length > 1 && (
                   <div className="flex items-center gap-1.5 bg-slate-800 rounded-lg px-2.5 py-1 text-xs">
@@ -917,6 +856,18 @@ export const PrintModal: React.FC = () => {
                     <option value="ALL">Putra &amp; Putri</option>
                     <option value="MALE">Putra</option>
                     <option value="FEMALE">Putri</option>
+                  </select>
+                </div>
+
+                <div className="flex items-center gap-1.5 bg-slate-800 rounded-lg px-2.5 py-1 text-xs">
+                  <span className="text-slate-400">Peringkat:</span>
+                  <select
+                    value={bestSwimmerTopLimit}
+                    onChange={(e) => setBestSwimmerTopLimit(e.target.value as 'ALL' | 'TOP3')}
+                    className="bg-slate-700 text-white rounded px-2 py-0.5 text-xs font-semibold focus:outline-hidden"
+                  >
+                    <option value="ALL">Semua</option>
+                    <option value="TOP3">3 Terbaik</option>
                   </select>
                 </div>
               </>
@@ -1065,14 +1016,22 @@ export const PrintModal: React.FC = () => {
           
           {/* Official Letterhead (KOP SURAT RESMI) - Hidden for entry_list, nomor_list, start_list, and buku_acara as they have dedicated official headers */}
           {activePrintDoc !== 'entry_list' && activePrintDoc !== 'nomor_list' && activePrintDoc !== 'start_list' && activePrintDoc !== 'start_list_all' && activePrintDoc !== 'buku_acara' && (
-            <div className="border-b-2 border-slate-900 pb-4 text-center space-y-1">
-              <h1 className="text-lg font-black uppercase text-slate-900 tracking-tight">
-                {championship.name}
-              </h1>
-              <div className="text-xs text-slate-600">
-                {championship.venue} · Kolam {championship.poolLength} ({championship.poolLanes} Lintasan) · {formatChampionshipDateRange(championship.startDate, championship.endDate)}
+            <LetterheadBanner
+              logoLeft={championship.letterheadLogoLeft}
+              logoRight={championship.letterheadLogoRight}
+              logoLeftSize={championship.letterheadLogoLeftSize}
+              logoRightSize={championship.letterheadLogoRightSize}
+              className="border-b-2 border-slate-900 pb-4"
+            >
+              <div className="space-y-1">
+                <h1 className="text-lg font-black uppercase text-slate-900 tracking-tight">
+                  {championship.name}
+                </h1>
+                <div className="text-xs text-slate-600">
+                  {championship.venue} · Kolam {championship.poolLength} ({championship.poolLanes} Lintasan) · {formatChampionshipDateRange(championship.startDate, championship.endDate)}
+                </div>
               </div>
-            </div>
+            </LetterheadBanner>
           )}
 
           {/* ========================================================================= */}
@@ -1142,18 +1101,18 @@ export const PrintModal: React.FC = () => {
                 </div>
               )}
 
-              {/* Screen tip for landscape printing */}
+              {/* Screen tip for portrait printing */}
               <div className="bg-sky-50 border border-sky-200 text-sky-900 px-3.5 py-2 rounded-lg text-xs flex flex-wrap items-center justify-between gap-2 print:hidden">
                 <div className="flex items-center gap-2">
                   <span className="font-bold uppercase tracking-wider text-[10px] bg-sky-200 text-sky-900 px-1.5 py-0.5 rounded">
-                    A4 LANSKAP (PAS LEBAR HALAMAN)
+                    A4 POTRET (PAS LEBAR HALAMAN)
                   </span>
                   <span>
-                    Format cetak diatur ke <strong>A4 Landscape (297 × 210 mm)</strong> dengan skala disesuaikan penuh pada lebar halaman.
+                    Format cetak diatur ke <strong>A4 Portrait (210 × 297 mm)</strong> dengan margin kiri/atas 1,5 cm &amp; kanan/bawah 1 cm.
                   </span>
                 </div>
                 <span className="text-[11px] text-sky-700">
-                  Saat dialog cetak browser muncul, pastikan orientasi <strong>Landscape</strong> &amp; Skala <strong>Sesuaikan / Pas Lebar</strong>.
+                  Saat dialog cetak browser muncul, pastikan orientasi <strong>Portrait</strong> &amp; Skala <strong>Sesuaikan / Pas Lebar</strong>.
                 </span>
               </div>
 
@@ -1302,7 +1261,13 @@ export const PrintModal: React.FC = () => {
           {activePrintDoc === 'nomor_list' && (
             <div className="space-y-6 print:space-y-4 font-sans text-black">
               {/* Official Header */}
-              <div className="text-center pb-2 border-b-2 border-black">
+              <LetterheadBanner
+                logoLeft={championship.letterheadLogoLeft}
+                logoRight={championship.letterheadLogoRight}
+                logoLeftSize={championship.letterheadLogoLeftSize}
+                logoRightSize={championship.letterheadLogoRightSize}
+                className="pb-2 border-b-2 border-black"
+              >
                 <h1 className="text-lg sm:text-xl font-black uppercase text-black tracking-tight font-sans mt-0.5">
                   {championship.name}
                 </h1>
@@ -1312,7 +1277,7 @@ export const PrintModal: React.FC = () => {
                 <div className="text-[11px] text-black mt-0.5">
                   {championship.venue} · Kolam {championship.poolLength} ({championship.poolLanes} Lintasan) · {formatChampionshipDateRange(championship.startDate, championship.endDate)}
                 </div>
-              </div>
+              </LetterheadBanner>
 
               {/* List of Events & Participant Tables */}
               {nomorListEvents.length === 0 ? (
@@ -1424,7 +1389,13 @@ export const PrintModal: React.FC = () => {
           {(activePrintDoc === 'start_list_all' || activePrintDoc === 'buku_acara') && (
             <div className="space-y-6 print:space-y-2 font-sans text-black">
               {/* Official Meet Header */}
-              <div className="text-center pb-2 border-b-2 border-black">
+              <LetterheadBanner
+                logoLeft={championship.letterheadLogoLeft}
+                logoRight={championship.letterheadLogoRight}
+                logoLeftSize={championship.letterheadLogoLeftSize}
+                logoRightSize={championship.letterheadLogoRightSize}
+                className="pb-2 border-b-2 border-black"
+              >
                 <h1 className="text-lg sm:text-xl font-black uppercase text-black tracking-tight font-sans mt-0.5">
                   {championship.name}
                 </h1>
@@ -1435,7 +1406,7 @@ export const PrintModal: React.FC = () => {
                   {championship.venue} · Kolam {championship.poolLength} ({championship.poolLanes} Lintasan) · {formatChampionshipDateRange(championship.startDate, championship.endDate)}
                   {bukuAcaraSession !== 'ALL' && ` · Sesi ${bukuAcaraSession}`}
                 </div>
-              </div>
+              </LetterheadBanner>
 
               {/* Event Listings */}
               {bukuAcaraEvents.map((ev) => (
@@ -1542,7 +1513,13 @@ export const PrintModal: React.FC = () => {
           {activePrintDoc === 'start_list' && targetEvent && (
             <div className="space-y-6 print:space-y-4 font-sans text-black">
               {/* Official Meet Header */}
-              <div className="text-center pb-2 border-b-2 border-black">
+              <LetterheadBanner
+                logoLeft={championship.letterheadLogoLeft}
+                logoRight={championship.letterheadLogoRight}
+                logoLeftSize={championship.letterheadLogoLeftSize}
+                logoRightSize={championship.letterheadLogoRightSize}
+                className="pb-2 border-b-2 border-black"
+              >
                 <h1 className="text-lg sm:text-xl font-black uppercase text-black tracking-tight font-sans mt-0.5">
                   {championship.name}
                 </h1>
@@ -1552,7 +1529,7 @@ export const PrintModal: React.FC = () => {
                 <div className="text-[11px] text-black mt-0.5">
                   {championship.venue} · Kolam {championship.poolLength} ({championship.poolLanes} Lintasan) · {formatChampionshipDateRange(championship.startDate, championship.endDate)}
                 </div>
-              </div>
+              </LetterheadBanner>
 
               {/* Event Details */}
               <div className="space-y-1.5 print:space-y-1">
@@ -1677,11 +1654,10 @@ export const PrintModal: React.FC = () => {
                     <th className="py-2 px-2 text-center border-r w-12">Peringkat</th>
                     <th className="py-2 px-3 border-r">Nama Perenang</th>
                     <th className="py-2 px-3 border-r font-mono">No. Register</th>
-                    <th className="py-2 px-3 border-r">Klub / Kontingen</th>
+                    <th className="py-2 px-3 border-r">Klub</th>
                     <th className="py-2 px-2 text-center border-r font-mono">S/L</th>
                     <th className="py-2 px-3 text-right font-mono border-r">Waktu Finis</th>
                     <th className="py-2 px-3 text-right font-mono border-r">Selisih</th>
-                    <th className="py-2 px-2 text-center font-mono border-r">Poin</th>
                     <th className="py-2 px-3">Keterangan</th>
                   </tr>
                 </thead>
@@ -1698,16 +1674,13 @@ export const PrintModal: React.FC = () => {
                         <td className="py-2 px-3 font-mono text-slate-600 border-r">{ath?.regNumber || ath?.nik || '-'}</td>
                         <td className="py-2 px-3 text-slate-700 border-r">{clb?.code}</td>
                         <td className="py-2 px-2 text-center font-mono text-slate-500 border-r">
-                          H{lane.heatNumber}/L{lane.laneNumber}
+                          S{lane.heatNumber}/L{lane.laneNumber}
                         </td>
                         <td className="py-2 px-3 text-right font-mono font-bold text-slate-900 border-r tabular-nums">
                           {lane.finalTime || 'DNS'}
                         </td>
                         <td className="py-2 px-3 text-right font-mono text-slate-500 border-r tabular-nums">
                           {formatTimeDifference(lane.finalTimeMs || 0, winnerMs)}
-                        </td>
-                        <td className="py-2 px-2 text-center font-mono font-bold text-sky-700 border-r">
-                          {lane.points || '-'}
                         </td>
                         <td className="py-2 px-3 text-xs text-slate-500">
                           {lane.status === 'DQ' && <span className="text-rose-600 font-bold">DQ ({lane.dqReason || 'Disqualified'})</span>}
@@ -1782,6 +1755,9 @@ export const PrintModal: React.FC = () => {
                   {bestSwimmerGenderFilter !== 'ALL' && (
                     <span> &bull; Kategori {bestSwimmerGenderFilter === 'MALE' ? 'Putra' : 'Putri'}</span>
                   )}
+                  {bestSwimmerTopLimit === 'TOP3' && (
+                    <span> &bull; 3 Terbaik</span>
+                  )}
                 </div>
               </div>
 
@@ -1819,44 +1795,68 @@ export const PrintModal: React.FC = () => {
                           </div>
                         </div>
 
-                        <table className="w-full text-left text-xs">
-                          <thead className="bg-slate-50 border-b border-slate-300 font-bold text-slate-700 text-[11px]">
+                        <table className="print-best-swimmers-table w-full text-left text-xs table-fixed border-collapse">
+                          <colgroup>
+                            <col style={{ width: '5%' }} />
+                            <col style={{ width: '29%' }} />
+                            <col style={{ width: '5%' }} />
+                            <col style={{ width: '4%' }} />
+                            <col style={{ width: '26%' }} />
+                            <col style={{ width: '5%' }} />
+                            <col style={{ width: '5%' }} />
+                            <col style={{ width: '8%' }} />
+                            <col style={{ width: '5%' }} />
+                            <col style={{ width: '8%' }} />
+                          </colgroup>
+                          <thead className="bg-slate-50 border-b border-slate-300 font-bold text-slate-700 text-[10.5px]">
                             <tr>
-                              <th className="py-1.5 px-2 text-center border-r w-12">Rank</th>
-                              <th className="py-1.5 px-3 border-r">Nama Perenang</th>
-                              <th className="py-1.5 px-2 text-center border-r">Gender</th>
-                              <th className="py-1.5 px-3 border-r">Kelompok Umur</th>
-                              <th className="py-1.5 px-3 border-r">Klub</th>
-                              <th className="py-1.5 px-2 text-center border-r">Emas</th>
-                              <th className="py-1.5 px-2 text-center border-r">Perak</th>
-                              <th className="py-1.5 px-2 text-center border-r">Perunggu</th>
-                              <th className="py-1.5 px-2 text-center border-r">Rekor</th>
-                              <th className="py-1.5 px-3 text-right font-bold text-sky-800">Total Skor</th>
+                              <th className="py-1.5 px-1.5 text-center border-r whitespace-nowrap">Rank</th>
+                              <th className="py-1.5 px-2.5 border-r print-nowrap-cell whitespace-nowrap">Nama Perenang</th>
+                              <th className="py-1.5 px-1 text-center border-r whitespace-nowrap">PA/PI</th>
+                              <th className="py-1.5 px-1 text-center border-r whitespace-nowrap">KU</th>
+                              <th className="py-1.5 px-2.5 border-r print-nowrap-cell whitespace-nowrap">Klub</th>
+                              <th className="py-1.5 px-1 text-center border-r whitespace-nowrap">Emas</th>
+                              <th className="py-1.5 px-1 text-center border-r whitespace-nowrap">Perak</th>
+                              <th className="py-1.5 px-1 text-center border-r whitespace-nowrap">Perunggu</th>
+                              <th className="py-1.5 px-1 text-center border-r whitespace-nowrap">Rekor</th>
+                              <th className="py-1.5 px-2 text-right font-bold text-sky-800 whitespace-nowrap">Total Skor</th>
                             </tr>
                           </thead>
                           <tbody className="divide-y divide-slate-200">
-                            {group.swimmers.map((swimmer, idx) => (
-                              <tr key={swimmer.athleteId || idx} className={idx === 0 ? 'bg-amber-50/40' : ''}>
-                                <td className="py-1.5 px-2 text-center font-mono font-bold text-slate-800 border-r">
-                                  #{idx + 1}
-                                </td>
-                                <td className="py-1.5 px-3 font-bold text-slate-900 border-r">{swimmer.athleteName}</td>
-                                <td className="py-1.5 px-2 text-center text-slate-600 border-r">
-                                  {swimmer.gender === 'MALE' ? 'Putra' : 'Putri'}
-                                </td>
-                                <td className="py-1.5 px-3 text-slate-700 border-r">
-                                  {getAgeGroupLabel(swimmer.ageGroup, swimmer.age)}
-                                </td>
-                                <td className="py-1.5 px-3 text-slate-700 border-r">{swimmer.clubName}</td>
-                                <td className="py-1.5 px-2 text-center font-mono font-bold text-amber-600 border-r">{swimmer.gold}</td>
-                                <td className="py-1.5 px-2 text-center font-mono font-bold text-slate-500 border-r">{swimmer.silver}</td>
-                                <td className="py-1.5 px-2 text-center font-mono font-bold text-amber-700 border-r">{swimmer.bronze}</td>
-                                <td className="py-1.5 px-2 text-center font-mono font-bold text-indigo-600 border-r">
-                                  {swimmer.recordsBroken > 0 ? `${swimmer.recordsBroken} Rekor` : '-'}
-                                </td>
-                                <td className="py-1.5 px-3 text-right font-mono font-extrabold text-sky-700">{swimmer.totalPoints}</td>
-                              </tr>
-                            ))}
+                            {group.swimmers.map((swimmer, idx) => {
+                              const nameLen = (swimmer.athleteName || '').length;
+                              const clubLen = (swimmer.clubName || '').length;
+                              const nameSizeClass =
+                                nameLen > 34 ? 'text-[8.5px]' : nameLen > 24 ? 'text-[9.5px]' : 'text-[11px]';
+                              const clubSizeClass =
+                                clubLen > 32 ? 'text-[8.5px]' : clubLen > 22 ? 'text-[9.5px]' : 'text-[11px]';
+                              return (
+                                <tr key={swimmer.athleteId || idx} className={idx === 0 ? 'bg-amber-50/40' : ''}>
+                                  <td className="py-1.5 px-1.5 text-center font-mono font-bold text-slate-800 border-r whitespace-nowrap">
+                                    #{idx + 1}
+                                  </td>
+                                  <td className={`py-1.5 px-2.5 font-bold text-slate-900 border-r whitespace-nowrap print-nowrap-cell ${nameSizeClass}`}>
+                                    {swimmer.athleteName}
+                                  </td>
+                                  <td className="py-1.5 px-1 text-center font-semibold text-slate-700 border-r whitespace-nowrap">
+                                    {swimmer.gender === 'MALE' ? 'PA' : 'PI'}
+                                  </td>
+                                  <td className="py-1.5 px-1 text-center font-bold text-slate-800 border-r whitespace-nowrap">
+                                    {getAgeGroupLabel(swimmer.ageGroup, swimmer.age)}
+                                  </td>
+                                  <td className={`py-1.5 px-2.5 text-slate-700 border-r whitespace-nowrap print-nowrap-cell ${clubSizeClass}`}>
+                                    {swimmer.clubName}
+                                  </td>
+                                  <td className="py-1.5 px-1 text-center font-mono font-bold text-amber-600 border-r whitespace-nowrap">{swimmer.gold}</td>
+                                  <td className="py-1.5 px-1 text-center font-mono font-bold text-slate-500 border-r whitespace-nowrap">{swimmer.silver}</td>
+                                  <td className="py-1.5 px-1 text-center font-mono font-bold text-amber-700 border-r whitespace-nowrap">{swimmer.bronze}</td>
+                                  <td className="py-1.5 px-1 text-center font-mono font-bold text-indigo-600 border-r whitespace-nowrap">
+                                    {swimmer.recordsBroken > 0 ? `${swimmer.recordsBroken}` : '-'}
+                                  </td>
+                                  <td className="py-1.5 px-2 text-right font-mono font-extrabold text-sky-700 whitespace-nowrap">{swimmer.totalPoints}</td>
+                                </tr>
+                              );
+                            })}
                           </tbody>
                         </table>
                       </div>
@@ -1887,7 +1887,7 @@ export const PrintModal: React.FC = () => {
                   Tidak ada catatan pelanggaran atau diskualifikasi yang terjadi selama perlombaan.
                 </div>
               ) : (
-                <div className="overflow-x-auto">
+                <div className="overflow-x-auto print:overflow-visible">
                   <table className="w-full text-left border-collapse text-xs">
                     <thead>
                       <tr className="border-b-2 border-slate-900 text-slate-800 font-bold uppercase text-[10px]">
@@ -1940,8 +1940,8 @@ export const PrintModal: React.FC = () => {
 
 
 
-          {/* Standard Official Signature Blocks (always present at bottom of printed reports except entry_list) */}
-          {activePrintDoc !== 'entry_list' && (
+          {/* Standard Official Signature Blocks (always present at bottom of printed reports except entry_list and result_sheet) */}
+          {activePrintDoc !== 'entry_list' && activePrintDoc !== 'result_sheet' && (
             <div className="pt-8 border-t border-slate-400 mt-8 text-xs text-center">
               <div className="text-right text-[11px] text-slate-500 mb-4 font-medium">
                 {championship.city}, {formatDateToDDMMMMYYYY(new Date().toISOString().slice(0, 10))}

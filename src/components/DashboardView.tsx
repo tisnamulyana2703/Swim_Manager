@@ -311,6 +311,69 @@ export const DashboardView: React.FC = () => {
         </div>
       </div>
 
+      {/* Quick Print & Official Document Hub (Promoted near top for fast access) */}
+      <div className="bg-slate-900 text-white rounded-xl p-4 shadow-md border border-slate-800 space-y-3">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1">
+          <h3 className="text-sm font-bold flex items-center gap-2">
+            <Printer className="w-4 h-4 text-sky-400" />
+            <span>Pusat Cetak Dokumen Resmi</span>
+          </h3>
+          <p className="text-[11px] text-slate-400">
+            Dokumen resmi berformat A4 Potret siap cetak &amp; arsip PB Akuatik Indonesia.
+          </p>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 text-xs">
+          <button
+            onClick={() => openPrintModal('buku_acara')}
+            className="w-full text-left px-3 py-2 bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold rounded-lg flex items-center justify-between transition-colors cursor-pointer"
+          >
+            <span>📖 Buku Acara Lengkap (Semua Acara)</span>
+            <span>→</span>
+          </button>
+
+          <button
+            onClick={() => openPrintModal('start_list_all')}
+            className="w-full text-left px-3 py-2 bg-slate-800 hover:bg-slate-700 text-white font-medium rounded-lg flex items-center justify-between transition-colors cursor-pointer"
+          >
+            <span>⏱️ Starting List Lengkap (Semua Acara)</span>
+            <span className="text-slate-400">→</span>
+          </button>
+
+          <button
+            onClick={() => openPrintModal('entry_list')}
+            className="w-full text-left px-3 py-2 bg-slate-800 hover:bg-slate-700 text-white font-medium rounded-lg flex items-center justify-between transition-colors cursor-pointer"
+          >
+            <span>📝 Entry List Peserta Kontingen</span>
+            <span className="text-slate-400">→</span>
+          </button>
+
+          <button
+            onClick={() => openPrintModal('result_sheet')}
+            className="w-full text-left px-3 py-2 bg-slate-800 hover:bg-slate-700 text-white font-medium rounded-lg flex items-center justify-between transition-colors cursor-pointer"
+          >
+            <span>🏁 Lembar Hasil Lomba (Result Sheet)</span>
+            <span className="text-slate-400">→</span>
+          </button>
+
+          <button
+            onClick={() => openPrintModal('medal_tally')}
+            className="w-full text-left px-3 py-2 bg-slate-800 hover:bg-slate-700 text-white font-medium rounded-lg flex items-center justify-between transition-colors cursor-pointer"
+          >
+            <span>🥇 Klasemen Perolehan Medali</span>
+            <span className="text-slate-400">→</span>
+          </button>
+
+          <button
+            onClick={() => setActiveTab('incidents')}
+            className="w-full text-left px-3 py-2 bg-rose-950/50 hover:bg-rose-900/60 text-rose-300 font-semibold border border-rose-800/40 rounded-lg flex items-center justify-between transition-colors cursor-pointer"
+          >
+            <span>⚠️ Rekap Laporan Kasus &amp; Diskualifikasi</span>
+            <span className="text-rose-400">→</span>
+          </button>
+        </div>
+      </div>
+
       {/* 3. Main Center: Full Schedule & Event Matrix */}
       <div className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-2xs">
         {/* Table Header Controls */}
@@ -466,9 +529,9 @@ export const DashboardView: React.FC = () => {
                         )}
 
                         <button
-                          onClick={() => openPrintModal('start_list', event.id)}
+                          onClick={() => openPrintModal('result_sheet', event.id)}
                           className="p-1 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-md transition-colors cursor-pointer"
-                          title="Cetak Start List Acara Ini"
+                          title="Cetak Hasil Acara Ini"
                         >
                           <Printer className="w-3.5 h-3.5" />
                         </button>
@@ -613,69 +676,6 @@ export const DashboardView: React.FC = () => {
                 <span className="text-slate-500 font-medium">Sistem Pengukur:</span>
                 <span className="font-mono font-semibold text-slate-700 text-[11px]">{championship.timingBrand || 'Automatic Touchpad'}</span>
               </div>
-            </div>
-          </div>
-
-          {/* Quick Print & Official Document Hub */}
-          <div className="bg-slate-900 text-white rounded-xl p-4 space-y-3 shadow-md">
-            <div>
-              <h3 className="text-sm font-bold flex items-center gap-2">
-                <Printer className="w-4 h-4 text-sky-400" />
-                <span>Pusat Cetak Dokumen Resmi</span>
-              </h3>
-              <p className="text-[11px] text-slate-400 mt-0.5">
-                Dokumen resmi berformat A4 siap cetak & arsip PB Akuatik Indonesia.
-              </p>
-            </div>
-
-            <div className="space-y-1.5 pt-1 text-xs">
-              <button
-                onClick={() => openPrintModal('buku_acara')}
-                className="w-full text-left px-3 py-2 bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold rounded-lg flex items-center justify-between transition-colors cursor-pointer"
-              >
-                <span>📖 Buku Acara Lengkap (Semua Acara)</span>
-                <span>→</span>
-              </button>
-
-              <button
-                onClick={() => openPrintModal('start_list_all')}
-                className="w-full text-left px-3 py-2 bg-slate-800 hover:bg-slate-700 text-white font-medium rounded-lg flex items-center justify-between transition-colors cursor-pointer"
-              >
-                <span>⏱️ Starting List Lengkap (Semua Acara)</span>
-                <span className="text-slate-400">→</span>
-              </button>
-
-              <button
-                onClick={() => openPrintModal('entry_list')}
-                className="w-full text-left px-3 py-2 bg-slate-800 hover:bg-slate-700 text-white font-medium rounded-lg flex items-center justify-between transition-colors cursor-pointer"
-              >
-                <span>📝 Entry List Peserta Kontingen</span>
-                <span className="text-slate-400">→</span>
-              </button>
-
-              <button
-                onClick={() => openPrintModal('result_sheet')}
-                className="w-full text-left px-3 py-2 bg-slate-800 hover:bg-slate-700 text-white font-medium rounded-lg flex items-center justify-between transition-colors cursor-pointer"
-              >
-                <span>🏁 Lembar Hasil Lomba (Result Sheet)</span>
-                <span className="text-slate-400">→</span>
-              </button>
-
-              <button
-                onClick={() => openPrintModal('medal_tally')}
-                className="w-full text-left px-3 py-2 bg-slate-800 hover:bg-slate-700 text-white font-medium rounded-lg flex items-center justify-between transition-colors cursor-pointer"
-              >
-                <span>🥇 Klasemen Perolehan Medali</span>
-                <span className="text-slate-400">→</span>
-              </button>
-
-              <button
-                onClick={() => setActiveTab('incidents')}
-                className="w-full text-left px-3 py-2 bg-rose-950/50 hover:bg-rose-900/60 text-rose-300 font-semibold border border-rose-800/40 rounded-lg flex items-center justify-between transition-colors cursor-pointer"
-              >
-                <span>⚠️ Rekap Laporan Kasus & Diskualifikasi</span>
-                <span className="text-rose-400">→</span>
-              </button>
             </div>
           </div>
 

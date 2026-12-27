@@ -19,7 +19,11 @@
         "technicalDelegate": { "type": "string", "maxLength": 100 },
         "referee": { "type": "string", "maxLength": 100 },
         "starter": { "type": "string", "maxLength": 100 },
-        "chiefFinishJudge": { "type": "string", "maxLength": 100 }
+        "chiefFinishJudge": { "type": "string", "maxLength": 100 },
+        "letterheadLogoLeft": { "type": "string", "maxLength": 260000 },
+        "letterheadLogoRight": { "type": "string", "maxLength": 260000 },
+        "letterheadLogoLeftSize": { "type": "number" },
+        "letterheadLogoRightSize": { "type": "number" }
       },
       "required": ["title", "poolLength", "poolLanes", "cutoffDate"]
     },

@@ -488,8 +488,10 @@ export const ExcelImportModal: React.FC<ExcelImportModalProps> = ({ isOpen, onCl
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
-      <div className="bg-white rounded-2xl max-w-4xl w-full shadow-2xl border border-slate-200 overflow-hidden my-4 max-h-[92vh] flex flex-col">
+    <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4 overflow-y-auto">
+      <div className={`bg-white rounded-2xl w-full shadow-2xl border border-slate-200 overflow-hidden my-2 max-h-[94vh] flex flex-col transition-all ${
+        parsedRows.length > 0 ? 'max-w-[97vw]' : 'max-w-4xl'
+      }`}>
         
         {/* Header */}
         <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between bg-slate-50 shrink-0">
@@ -784,19 +786,20 @@ export const ExcelImportModal: React.FC<ExcelImportModalProps> = ({ isOpen, onCl
                 </button>
               </div>
 
-              <div className="border border-slate-200 rounded-xl overflow-hidden max-h-64 overflow-y-auto">
-                <table className="w-full text-left text-xs border-collapse">
-                  <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold text-[11px] sticky top-0">
+              <div className="border border-slate-200 rounded-xl overflow-auto max-h-[60vh]">
+                <table className="w-full min-w-[1100px] text-left text-xs border-collapse">
+                  <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold text-[11px] sticky top-0 z-10 shadow-2xs">
                     <tr>
-                      <th className="py-2 px-3 w-8 text-center">✓</th>
-                      <th className="py-2 px-3">No. Register</th>
-                      <th className="py-2 px-3">Nama Atlet</th>
-                      <th className="py-2 px-3">PA/PI</th>
-                      <th className="py-2 px-3">Tgl Lahir</th>
-                      <th className="py-2 px-3 font-semibold">KU</th>
-                      <th className="py-2 px-3">Sekolah / Klub</th>
-                      <th className="py-2 px-3">Nomor Lomba &amp; Seed</th>
-                      <th className="py-2 px-3 text-center">Status</th>
+                      <th className="py-2.5 px-2.5 w-9 text-center">✓</th>
+                      <th className="py-2.5 px-2 w-10 text-center">No</th>
+                      <th className="py-2.5 px-3 whitespace-nowrap w-32">No. Register</th>
+                      <th className="py-2.5 px-3 min-w-[190px]">Nama Atlet</th>
+                      <th className="py-2.5 px-2.5 text-center whitespace-nowrap w-14">PA/PI</th>
+                      <th className="py-2.5 px-3 whitespace-nowrap w-28">Tgl Lahir</th>
+                      <th className="py-2.5 px-2.5 text-center font-semibold w-14">KU</th>
+                      <th className="py-2.5 px-3 min-w-[190px]">Sekolah / Klub</th>
+                      <th className="py-2.5 px-3 min-w-[360px]">Nomor Lomba &amp; Seed</th>
+                      <th className="py-2.5 px-3 text-center whitespace-nowrap w-24">Status</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
@@ -812,20 +815,23 @@ export const ExcelImportModal: React.FC<ExcelImportModalProps> = ({ isOpen, onCl
                             isSelected ? 'bg-emerald-50/30' : 'hover:bg-slate-50'
                           }`}
                         >
-                          <td className="py-2.5 px-3 text-center">
+                          <td className="py-2 px-2.5 text-center align-top">
                             <input
                               type="checkbox"
                               checked={isSelected}
                               onChange={() => toggleSelectRow(idx)}
-                              className="rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"
+                              className="rounded border-slate-300 text-emerald-600 focus:ring-emerald-500 mt-0.5"
                             />
                           </td>
-                          <td className="py-2.5 px-3">
-                            <span className="font-mono font-bold text-sky-800 bg-sky-50 px-2 py-0.5 rounded border border-sky-200 text-[11px]">
+                          <td className="py-2 px-2 text-center text-slate-400 font-mono text-[11px] align-top">
+                            {idx + 1}
+                          </td>
+                          <td className="py-2 px-3 whitespace-nowrap align-top">
+                            <span className="inline-block font-mono font-bold text-sky-800 bg-sky-50 px-2 py-0.5 rounded border border-sky-200 text-[11px] whitespace-nowrap">
                               {row.regNumber}
                             </span>
                           </td>
-                          <td className="py-2.5 px-3">
+                          <td className="py-2 px-3 align-top">
                             <div className="font-bold text-slate-900">{row.name}</div>
                             {row.faseKelas ? (
                               <div className="text-[10px] text-slate-500">Fase/Kelas: {row.faseKelas}</div>
@@ -833,29 +839,29 @@ export const ExcelImportModal: React.FC<ExcelImportModalProps> = ({ isOpen, onCl
                               <div className="font-mono text-[10px] text-slate-400">NIK: {row.nik}</div>
                             ) : null}
                           </td>
-                          <td className="py-2.5 px-3">
+                          <td className="py-2 px-2.5 text-center whitespace-nowrap align-top">
                             <span className={row.gender === 'MALE' ? 'text-sky-700 font-semibold' : 'text-pink-700 font-semibold'}>
                               {row.gender === 'MALE' ? 'PA' : 'PI'}
                             </span>
                           </td>
-                          <td className="py-2.5 px-3 font-mono whitespace-nowrap">
+                          <td className="py-2 px-3 font-mono whitespace-nowrap align-top">
                             {row.birthDate}
                           </td>
-                          <td className="py-2.5 px-3 font-bold text-slate-800">
+                          <td className="py-2 px-2.5 text-center font-bold text-slate-800 align-top">
                             <span className="inline-block bg-slate-100 text-slate-800 px-2 py-0.5 rounded text-[11px] border border-slate-200">
                               {displayKU}
                             </span>
                           </td>
-                          <td className="py-2.5 px-3">
+                          <td className="py-2 px-3 align-top">
                             <span className="font-bold text-slate-800">{row.clubCode}</span>
-                            <span className="block text-[10px] text-slate-500 truncate max-w-[140px]">{row.clubName}</span>
+                            <span className="block text-[10px] text-slate-500 leading-snug">{row.clubName}</span>
                             {!row.isExistingClub && (
                               <span className="text-[9px] text-emerald-700 bg-emerald-50 px-1 py-0.2 rounded border border-emerald-200 inline-block mt-0.5">
                                 Klub Baru
                               </span>
                             )}
                           </td>
-                          <td className="py-2.5 px-3">
+                          <td className="py-2 px-3 align-top">
                             {row.eventNumbers.length > 0 ? (
                               <div className="space-y-0.5">
                                 {row.eventNumbers.map(evNum => {
@@ -865,10 +871,12 @@ export const ExcelImportModal: React.FC<ExcelImportModalProps> = ({ isOpen, onCl
                                   return (
                                     <div
                                       key={evNum}
-                                      className="text-[10px] text-slate-700 font-mono"
+                                      className="text-[10.5px] text-slate-700 font-mono leading-snug"
                                       title={src ? `Sumber kolom: ${src.colLabel} • Isi sel: "${src.rawValue}"` : undefined}
                                     >
-                                      #{evNum} {evMatch ? evMatch.title.slice(0, 24) : ''} <span className="font-bold text-slate-900">({seed && seed !== '00:00.00' ? seed : 'NT'})</span>
+                                      <span className="font-bold text-sky-700">#{evNum}</span>{' '}
+                                      {evMatch ? evMatch.title : ''}{' '}
+                                      <span className="font-bold text-slate-900">({seed && seed !== '00:00.00' ? seed : 'NT'})</span>
                                     </div>
                                   );
                                 })}
@@ -914,13 +922,13 @@ export const ExcelImportModal: React.FC<ExcelImportModalProps> = ({ isOpen, onCl
                               </div>
                             ) : null}
                           </td>
-                          <td className="py-2.5 px-3 text-center">
+                          <td className="py-2 px-3 text-center whitespace-nowrap align-top">
                             {row.isValid ? (
-                              <span className="text-emerald-700 font-bold text-[11px] flex items-center justify-center gap-1">
+                              <span className="text-emerald-700 font-bold text-[11px] inline-flex items-center justify-center gap-1">
                                 <Check className="w-3.5 h-3.5" /> Siap
                               </span>
                             ) : (
-                              <span className="text-rose-600 font-bold text-[11px] flex items-center justify-center gap-1">
+                              <span className="text-rose-600 font-bold text-[11px] inline-flex items-center justify-center gap-1">
                                 <AlertCircle className="w-3.5 h-3.5" /> Tidak Lengkap
                               </span>
                             )}

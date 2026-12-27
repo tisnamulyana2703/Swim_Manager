@@ -198,7 +198,7 @@ export const BukuAcaraView: React.FC = () => {
           <button
             onClick={handleOpenPrintModal}
             className="inline-flex items-center gap-2 px-4 py-2 text-xs font-bold rounded-lg bg-slate-900 hover:bg-slate-800 text-white shadow-xs transition-colors cursor-pointer"
-            title="Buka pratinjau format resmi A4 Lanskap/Potret dengan kop lengkap"
+            title="Buka pratinjau format resmi A4 Potret dengan kop lengkap"
           >
             <Printer className="w-4 h-4 text-amber-300" />
             <span>Cetak Format Resmi A4</span>

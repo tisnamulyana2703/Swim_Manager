@@ -35,6 +35,7 @@ export const ResultsView: React.FC = () => {
   const [activeTab, setActiveTab] = useState<'event_results' | 'medal_tally' | 'best_swimmer'>('event_results');
   const [bestSwimmerKUFilter, setBestSwimmerKUFilter] = useState<string>('ALL');
   const [bestSwimmerGenderFilter, setBestSwimmerGenderFilter] = useState<'ALL' | 'MALE' | 'FEMALE'>('ALL');
+  const [bestSwimmerTopLimit, setBestSwimmerTopLimit] = useState<'ALL' | 'TOP3'>('ALL');
   const currentEvent = events.find(e => e.id === selectedEventId) || events[0];
 
   const kuFilterOptions = useMemo(() => {
@@ -72,8 +73,15 @@ export const ResultsView: React.FC = () => {
   }, [bestSwimmers, bestSwimmerKUFilter, bestSwimmerGenderFilter, customAgeGroups]);
 
   const groupedBestSwimmers = useMemo(() => {
-    return groupBestSwimmersByAgeGroup(filteredBestSwimmers, customAgeGroups, getAgeGroupLabel);
-  }, [filteredBestSwimmers, customAgeGroups, getAgeGroupLabel]);
+    const groups = groupBestSwimmersByAgeGroup(filteredBestSwimmers, customAgeGroups, getAgeGroupLabel);
+    if (bestSwimmerTopLimit === 'TOP3') {
+      return groups.map(group => ({
+        ...group,
+        swimmers: group.swimmers.slice(0, 3),
+      }));
+    }
+    return groups;
+  }, [filteredBestSwimmers, customAgeGroups, getAgeGroupLabel, bestSwimmerTopLimit]);
 
   const athleteMap = new Map(athletes.map(a => [a.id, a]));
   const clubMap = new Map(clubs.map(c => [c.id, c]));
@@ -496,12 +504,23 @@ export const ResultsView: React.FC = () => {
                 <option value="FEMALE">Putri (PI)</option>
               </select>
 
-              {(bestSwimmerKUFilter !== 'ALL' || bestSwimmerGenderFilter !== 'ALL') && (
+              <select
+                value={bestSwimmerTopLimit}
+                onChange={e => setBestSwimmerTopLimit(e.target.value as 'ALL' | 'TOP3')}
+                aria-label="Filter Jumlah Peringkat Perenang Terbaik"
+                className="px-3 py-1.5 text-xs font-semibold bg-white border border-slate-300 rounded-lg focus:outline-hidden focus:border-sky-500 text-slate-800"
+              >
+                <option value="ALL">Semua Peringkat</option>
+                <option value="TOP3">3 Terbaik</option>
+              </select>
+
+              {(bestSwimmerKUFilter !== 'ALL' || bestSwimmerGenderFilter !== 'ALL' || bestSwimmerTopLimit !== 'ALL') && (
                 <button
                   type="button"
                   onClick={() => {
                     setBestSwimmerKUFilter('ALL');
                     setBestSwimmerGenderFilter('ALL');
+                    setBestSwimmerTopLimit('ALL');
                   }}
                   className="px-2.5 py-1.5 text-xs font-semibold text-slate-600 hover:text-slate-900 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors cursor-pointer"
                 >

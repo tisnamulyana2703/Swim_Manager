@@ -346,7 +346,7 @@ export const NomorListView: React.FC = () => {
           <button
             onClick={() => openPrintModal('nomor_list', selectedEventIdFilter !== 'ALL' ? selectedEventIdFilter : undefined)}
             className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold rounded-lg bg-red-600 hover:bg-red-700 text-white shadow-xs transition-colors cursor-pointer"
-            title="Cetak Nomor List resmi sesuai format standar PB Akuatik Indonesia (A4 Lanskap / Potret)"
+            title="Cetak Nomor List resmi sesuai format standar PB Akuatik Indonesia (A4 Potret)"
           >
             <Printer className="w-3.5 h-3.5 text-white" />
             <span>Cetak Hasil Nomor List</span>

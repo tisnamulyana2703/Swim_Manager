@@ -36,8 +36,19 @@ import {
   Plus,
   Trash2,
   Edit2,
-  X
+  X,
+  Upload,
+  Image as ImageIcon
 } from 'lucide-react';
+import { LetterheadBanner } from './LetterheadBanner';
+import {
+  DEFAULT_LOGO_SIZE,
+  MIN_LOGO_SIZE,
+  MAX_LOGO_SIZE,
+  clampLogoSize,
+  compressLogoFile,
+  sanitizeLogoSrc,
+} from '../utils/logoUtils';
 
 interface PresetItem {
   name: string;
@@ -220,6 +231,28 @@ export const SettingsView: React.FC = () => {
   const [activeSubTab, setActiveSubTab] = useState<'info' | 'pool' | 'officials' | 'timing' | 'categories'>('info');
   const [saveSuccess, setSaveSuccess] = useState(false);
   const [saveMessage, setSaveMessage] = useState('');
+  const [logoErrorLeft, setLogoErrorLeft] = useState('');
+  const [logoErrorRight, setLogoErrorRight] = useState('');
+
+  const handleLogoFileChange = async (
+    side: 'left' | 'right',
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    const setErr = side === 'left' ? setLogoErrorLeft : setLogoErrorRight;
+    const field = side === 'left' ? 'letterheadLogoLeft' : 'letterheadLogoRight';
+    setErr('');
+
+    try {
+      const compressed = await compressLogoFile(file);
+      handleInputChange(field, compressed);
+    } catch (err) {
+      setErr(err instanceof Error ? err.message : 'Gagal memproses gambar logo.');
+    }
+  };
 
   // Modal states for Stroke
   const [showStrokeModal, setShowStrokeModal] = useState(false);
@@ -805,6 +838,195 @@ export const SettingsView: React.FC = () => {
                     placeholder="Catatan tambahan mengenai peraturan, protes, atau ketentuan seragam perlombaan..."
                     className="w-full px-3.5 py-2 text-xs border border-slate-300 rounded-lg focus:outline-hidden focus:ring-2 focus:ring-sky-500 bg-white"
                   />
+                </div>
+              </div>
+
+              {/* Letterhead Logos Configuration */}
+              <div className="pt-4 border-t border-slate-200 space-y-4">
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+                    <ImageIcon className="w-4 h-4 text-sky-600" />
+                    <span>Logo Kop Surat / Header Dokumen Cetak</span>
+                  </h3>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Unggah logo kiri dan kanan untuk ditampilkan pada kop seluruh dokumen cetak resmi. Ukuran logo dapat diatur sesuai kebutuhan lalu klik <strong>Simpan Pengaturan</strong>.
+                  </p>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  {(['left', 'right'] as const).map((side) => {
+                    const isLeft = side === 'left';
+                    const logoField = isLeft ? 'letterheadLogoLeft' : 'letterheadLogoRight';
+                    const sizeField = isLeft ? 'letterheadLogoLeftSize' : 'letterheadLogoRightSize';
+                    const rawSrc = formData[logoField] || '';
+                    const validSrc = sanitizeLogoSrc(rawSrc);
+                    const currentSize = clampLogoSize(formData[sizeField]);
+                    const errorMsg = isLeft ? logoErrorLeft : logoErrorRight;
+                    const setErr = isLeft ? setLogoErrorLeft : setLogoErrorRight;
+
+                    return (
+                      <div
+                        key={side}
+                        className="border border-slate-200 rounded-xl p-4 bg-slate-50/70 space-y-3"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-bold text-slate-800">
+                            {isLeft ? 'Logo Kiri Kop Surat' : 'Logo Kanan Kop Surat'}
+                          </span>
+                          {rawSrc && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                handleInputChange(logoField, '');
+                                setErr('');
+                              }}
+                              className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200 rounded-md transition-colors cursor-pointer"
+                            >
+                              <Trash2 className="w-3 h-3" />
+                              <span>Hapus</span>
+                            </button>
+                          )}
+                        </div>
+
+                        <div className="h-28 bg-white border border-dashed border-slate-300 rounded-lg flex items-center justify-center p-2 overflow-hidden">
+                          {validSrc ? (
+                            <img
+                              src={validSrc}
+                              alt={isLeft ? 'Pratinjau Logo Kiri' : 'Pratinjau Logo Kanan'}
+                              className="object-contain max-w-full"
+                              style={{ height: `${Math.min(currentSize, 96)}px`, width: 'auto' }}
+                            />
+                          ) : (
+                            <div className="text-center text-slate-400 text-[11px] space-y-1">
+                              <ImageIcon className="w-6 h-6 mx-auto text-slate-300" />
+                              <div>Belum ada logo</div>
+                            </div>
+                          )}
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2">
+                          <label className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-sky-600 hover:bg-sky-700 text-white text-xs font-semibold rounded-lg transition-colors cursor-pointer">
+                            <Upload className="w-3.5 h-3.5" />
+                            <span>Unggah Gambar</span>
+                            <input
+                              type="file"
+                              accept="image/png,image/jpeg,image/webp,image/gif"
+                              onChange={(e) => handleLogoFileChange(side, e)}
+                              className="hidden"
+                            />
+                          </label>
+                          <span className="text-[10px] text-slate-500">
+                            PNG / JPG / WEBP (otomatis dikompresi)
+                          </span>
+                        </div>
+
+                        <div>
+                          <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                            Atau masukkan URL Gambar (https://...)
+                          </label>
+                          <input
+                            type="text"
+                            value={rawSrc.startsWith('data:image/') ? '' : rawSrc}
+                            onChange={(e) => {
+                              setErr('');
+                              handleInputChange(logoField, e.target.value.trim());
+                            }}
+                            placeholder={
+                              rawSrc.startsWith('data:image/')
+                                ? 'Logo tersimpan dari unggahan file'
+                                : 'https://contoh.com/logo.png'
+                            }
+                            className="w-full px-3 py-1.5 text-xs border border-slate-300 rounded-lg focus:outline-hidden focus:ring-2 focus:ring-sky-500 bg-white"
+                          />
+                        </div>
+
+                        {errorMsg && (
+                          <div className="text-[11px] text-rose-700 bg-rose-50 border border-rose-200 rounded-md px-2.5 py-1.5">
+                            {errorMsg}
+                          </div>
+                        )}
+
+                        {rawSrc && !validSrc && !errorMsg && (
+                          <div className="text-[11px] text-amber-700 bg-amber-50 border border-amber-200 rounded-md px-2.5 py-1.5">
+                            URL logo tidak valid atau gambar terlalu besar. Gunakan tautan https:// atau unggah file gambar.
+                          </div>
+                        )}
+
+                        {/* Logo Size Controls */}
+                        <div className="pt-2 border-t border-slate-200 space-y-1.5">
+                          <div className="flex items-center justify-between text-[11px]">
+                            <span className="font-semibold text-slate-700">
+                              Ukuran Logo (Tinggi)
+                            </span>
+                            <div className="flex items-center gap-1.5">
+                              <span className="font-mono font-bold text-sky-700 bg-sky-50 border border-sky-200 px-1.5 py-0.5 rounded">
+                                {currentSize}px
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => handleInputChange(sizeField, DEFAULT_LOGO_SIZE)}
+                                className="text-[10px] font-semibold text-slate-500 hover:text-slate-800 underline cursor-pointer"
+                              >
+                                Reset
+                              </button>
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => handleInputChange(sizeField, clampLogoSize(currentSize - 4))}
+                              className="w-6 h-6 rounded border border-slate-300 bg-white hover:bg-slate-100 text-xs font-bold text-slate-700 cursor-pointer"
+                              aria-label="Perkecil logo"
+                            >
+                              -
+                            </button>
+                            <input
+                              type="range"
+                              min={MIN_LOGO_SIZE}
+                              max={MAX_LOGO_SIZE}
+                              step={2}
+                              value={currentSize}
+                              onChange={(e) => handleInputChange(sizeField, Number(e.target.value))}
+                              className="flex-1 accent-sky-600 cursor-pointer"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => handleInputChange(sizeField, clampLogoSize(currentSize + 4))}
+                              className="w-6 h-6 rounded border border-slate-300 bg-white hover:bg-slate-100 text-xs font-bold text-slate-700 cursor-pointer"
+                              aria-label="Perbesar logo"
+                            >
+                              +
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {/* Live Letterhead Preview */}
+                <div className="space-y-1.5">
+                  <div className="text-[11px] font-bold text-slate-600 uppercase tracking-wide">
+                    Pratinjau Kop Surat Dokumen Cetak
+                  </div>
+                  <div className="bg-white border border-slate-300 rounded-xl p-5 shadow-2xs">
+                    <LetterheadBanner
+                      logoLeft={formData.letterheadLogoLeft}
+                      logoRight={formData.letterheadLogoRight}
+                      logoLeftSize={formData.letterheadLogoLeftSize}
+                      logoRightSize={formData.letterheadLogoRightSize}
+                      className="border-b-2 border-slate-900 pb-3.5"
+                    >
+                      <div className="space-y-1">
+                        <div className="text-sm sm:text-base font-black uppercase text-slate-900 tracking-tight">
+                          {formData.name || 'NAMA KEJUARAAN RENANG'}
+                        </div>
+                        <div className="text-[11px] text-slate-600">
+                          {formData.venue || 'Lokasi Kolam'} · Kolam {formData.poolLength} ({formData.poolLanes} Lintasan)
+                        </div>
+                      </div>
+                    </LetterheadBanner>
+                  </div>
                 </div>
               </div>
             </div>
