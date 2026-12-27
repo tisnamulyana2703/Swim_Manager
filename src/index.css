@@ -65,6 +65,10 @@
     word-break: break-word !important;
   }
 
+  .printable-content th {
+    text-align: center !important;
+  }
+
   .print-break-after-avoid {
     break-after: avoid !important;
     page-break-after: avoid !important;

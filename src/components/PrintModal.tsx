@@ -635,8 +635,15 @@ export const PrintModal: React.FC = () => {
             overflow-wrap: break-word !important;
             word-break: break-word !important;
           }
+          .printable-content th {
+            text-align: center !important;
+          }
           .print-best-swimmers-table td.print-nowrap-cell,
-          .print-best-swimmers-table th.print-nowrap-cell {
+          .print-best-swimmers-table th.print-nowrap-cell,
+          .print-entry-list-table td.print-nowrap-cell,
+          .print-entry-list-table th.print-nowrap-cell,
+          .print-start-list-table td.print-nowrap-cell,
+          .print-start-list-table th.print-nowrap-cell {
             white-space: nowrap !important;
             overflow-wrap: normal !important;
             word-break: normal !important;
@@ -1120,39 +1127,39 @@ export const PrintModal: React.FC = () => {
               <div className="overflow-x-auto w-full print:overflow-visible">
                 <table className="w-full border-collapse border border-black text-black text-[10.5px] leading-tight print-entry-list-table table-fixed">
                   <colgroup>
-                    <col style={{ width: '7%' }} />
-                    <col style={{ width: '22%' }} />
-                    <col style={{ width: '9%' }} />
-                    <col style={{ width: '5%' }} />
-                    <col style={{ width: '17%' }} />
                     <col style={{ width: '6%' }} />
-                    <col style={{ width: '27%' }} />
-                    <col style={{ width: '7%' }} />
+                    <col style={{ width: '26%' }} />
+                    <col style={{ width: '5%' }} />
+                    <col style={{ width: '4%' }} />
+                    <col style={{ width: '22%' }} />
+                    <col style={{ width: '5.5%' }} />
+                    <col style={{ width: '25.5%' }} />
+                    <col style={{ width: '6%' }} />
                   </colgroup>
                   <thead>
                     <tr className="bg-white border-b border-black">
-                      <th className="border border-black px-1.5 py-1 text-center font-bold text-red-600">
+                      <th className="border border-black px-1 py-1 text-center font-bold text-red-600">
                         No. Regist.
                       </th>
-                      <th className="border border-black px-2 py-1 text-left font-bold text-red-600">
+                      <th className="border border-black px-1.5 py-1 text-center font-bold text-red-600 text-[8.5px] whitespace-nowrap print-nowrap-cell">
                         Nama (Sesuai dengan akte kelahiran)
                       </th>
-                      <th className="border border-black px-1 py-1 text-center font-bold text-red-600">
-                        Jenis kelamin
+                      <th className="border border-black px-1 py-1 text-center font-bold text-red-600 whitespace-nowrap print-nowrap-cell">
+                        PA/PI
                       </th>
-                      <th className="border border-black px-1 py-1 text-center font-bold text-red-600">
+                      <th className="border border-black px-1 py-1 text-center font-bold text-red-600 whitespace-nowrap print-nowrap-cell">
                         KU
                       </th>
-                      <th className="border border-black px-2 py-1 text-left font-bold text-red-600">
+                      <th className="border border-black px-1.5 py-1 text-center font-bold text-red-600 whitespace-nowrap print-nowrap-cell">
                         Club
                       </th>
                       <th className="border border-black px-1 py-1 text-center font-bold text-red-600">
                         NO. Acara
                       </th>
-                      <th className="border border-black px-2 py-1 text-left font-bold text-red-600">
+                      <th className="border border-black px-1.5 py-1 text-center font-bold text-red-600">
                         NO. Lomba
                       </th>
-                      <th className="border border-black px-1.5 py-1 text-center font-bold text-red-600">
+                      <th className="border border-black px-1 py-1 text-center font-bold text-red-600 whitespace-nowrap">
                         Waktu
                       </th>
                     </tr>
@@ -1162,6 +1169,24 @@ export const PrintModal: React.FC = () => {
                       const isFirstOfClub = selectedClubId === 'ALL' && (idx === 0 || row.clubId !== entryListRows[idx - 1]?.clubId);
                       const isLastOfClub = selectedClubId === 'ALL' && (idx === entryListRows.length - 1 || row.clubId !== entryListRows[idx + 1]?.clubId);
                       const clubStat = clubEntryStats.map.get(row.clubId);
+                      const nameLen = (row.athleteName || '').length;
+                      const clubLen = (row.clubName || '').length;
+                      const nameSizeClass =
+                        nameLen > 32
+                          ? 'text-[7.5px]'
+                          : nameLen > 24
+                          ? 'text-[8.5px]'
+                          : nameLen > 19
+                          ? 'text-[9.5px]'
+                          : 'text-[10.5px]';
+                      const clubSizeClass =
+                        clubLen > 28
+                          ? 'text-[7.5px]'
+                          : clubLen > 21
+                          ? 'text-[8.5px]'
+                          : clubLen > 16
+                          ? 'text-[9.5px]'
+                          : 'text-[10.5px]';
 
                       return (
                         <React.Fragment key={idx}>
@@ -1185,25 +1210,25 @@ export const PrintModal: React.FC = () => {
                             <td className="border border-black px-1 py-1 text-center font-medium">
                               {row.regNumber}
                             </td>
-                            <td className="border border-black px-2 py-1 text-left font-medium break-words">
+                            <td className={`border border-black px-1.5 py-1 text-left font-medium whitespace-nowrap print-nowrap-cell ${nameSizeClass}`}>
                               {row.athleteName}
                             </td>
-                            <td className="border border-black px-1 py-1 text-center font-medium whitespace-nowrap">
-                              {row.gender === 'MALE' ? 'Laki-Laki' : 'Perempuan'}
+                            <td className="border border-black px-1 py-1 text-center font-medium whitespace-nowrap print-nowrap-cell">
+                              {row.gender === 'MALE' ? 'PA' : 'PI'}
                             </td>
-                            <td className="border border-black px-1 py-1 text-center font-medium whitespace-nowrap">
+                            <td className="border border-black px-1 py-1 text-center font-medium whitespace-nowrap print-nowrap-cell">
                               {row.ku}
                             </td>
-                            <td className="border border-black px-2 py-1 text-left font-medium break-words">
+                            <td className={`border border-black px-1.5 py-1 text-left font-medium whitespace-nowrap print-nowrap-cell ${clubSizeClass}`}>
                               {row.clubName}
                             </td>
                             <td className="border border-black px-1 py-1 text-center font-medium">
                               {row.noAcara}
                             </td>
-                            <td className="border border-black px-2 py-1 text-left font-medium break-words">
+                            <td className="border border-black px-1.5 py-1 text-left font-medium break-words">
                               {row.noLomba}
                             </td>
-                            <td className="border border-black px-1.5 py-1 text-center font-medium font-mono whitespace-nowrap">
+                            <td className="border border-black px-1 py-1 text-center font-medium font-mono whitespace-nowrap">
                               {row.waktu}
                             </td>
                           </tr>
@@ -1321,10 +1346,10 @@ export const PrintModal: React.FC = () => {
                         <tr>
                           <th className="border border-black px-1 py-1 text-center font-bold text-red-600">NO</th>
                           <th className="border border-black px-1.5 py-1 text-center font-bold text-red-600">NO. REG</th>
-                          <th className="border border-black px-2 py-1 text-left font-bold text-red-600">NAMA LENGKAP ATLET</th>
+                          <th className="border border-black px-2 py-1 text-center font-bold text-red-600">NAMA LENGKAP ATLET</th>
                           <th className="border border-black px-1 py-1 text-center font-bold text-red-600">L/P</th>
                           <th className="border border-black px-1 py-1 text-center font-bold text-red-600">KU</th>
-                          <th className="border border-black px-2 py-1 text-left font-bold text-red-600">KLUB RENANG</th>
+                          <th className="border border-black px-2 py-1 text-center font-bold text-red-600">KLUB RENANG</th>
                           <th className="border border-black px-1.5 py-1 text-center font-bold text-red-600">SEED TIME</th>
                           <th className="border border-black px-1 py-1 text-center font-bold text-red-600">SERI/LN</th>
                         </tr>
@@ -1445,25 +1470,25 @@ export const PrintModal: React.FC = () => {
                         </div>
 
                         {/* Starting Table */}
-                        <table className="print-start-list-table print-entry-list-table w-full text-xs border border-black border-collapse mb-3 print:mb-1.5">
+                        <table className="print-start-list-table print-entry-list-table w-full text-[10.5px] border border-black border-collapse mb-3 print:mb-1.5 table-fixed">
                           <colgroup>
-                            <col style={{ width: '6%' }} />
-                            <col style={{ width: '14%' }} />
-                            <col style={{ width: '36%' }} />
-                            <col style={{ width: '6%' }} />
-                            <col style={{ width: '8%' }} />
-                            <col style={{ width: '18%' }} />
-                            <col style={{ width: '12%' }} />
+                            <col style={{ width: '5.5%' }} />
+                            <col style={{ width: '13.5%' }} />
+                            <col style={{ width: '31%' }} />
+                            <col style={{ width: '5%' }} />
+                            <col style={{ width: '5%' }} />
+                            <col style={{ width: '29%' }} />
+                            <col style={{ width: '11%' }} />
                           </colgroup>
                           <thead>
                             <tr>
-                              <th className="border border-black px-1 py-1 text-center font-bold text-red-600">LINT</th>
-                              <th className="border border-black px-1.5 py-1 text-center font-bold text-red-600">NO. REG</th>
-                              <th className="border border-black px-2 py-1 text-left font-bold text-red-600">NAMA LENGKAP ATLET</th>
-                              <th className="border border-black px-1 py-1 text-center font-bold text-red-600">L/P</th>
-                              <th className="border border-black px-1 py-1 text-center font-bold text-red-600">KU</th>
-                              <th className="border border-black px-2 py-1 text-left font-bold text-red-600">KLUB RENANG</th>
-                              <th className="border border-black px-1.5 py-1 text-center font-bold text-red-600">SEED TIME</th>
+                              <th className="border border-black px-1 py-1 text-center font-bold text-red-600 whitespace-nowrap print-nowrap-cell">LINT</th>
+                              <th className="border border-black px-1 py-1 text-center font-bold text-red-600 whitespace-nowrap print-nowrap-cell">NO. REG</th>
+                              <th className="border border-black px-1.5 py-1 text-center font-bold text-red-600 whitespace-nowrap print-nowrap-cell">NAMA LENGKAP ATLET</th>
+                              <th className="border border-black px-1 py-1 text-center font-bold text-red-600 whitespace-nowrap print-nowrap-cell">L/P</th>
+                              <th className="border border-black px-1 py-1 text-center font-bold text-red-600 whitespace-nowrap print-nowrap-cell">KU</th>
+                              <th className="border border-black px-1.5 py-1 text-center font-bold text-red-600 whitespace-nowrap print-nowrap-cell">KLUB RENANG</th>
+                              <th className="border border-black px-1 py-1 text-center font-bold text-red-600 whitespace-nowrap print-nowrap-cell">SEED TIME</th>
                             </tr>
                           </thead>
                           <tbody>
@@ -1472,15 +1497,35 @@ export const PrintModal: React.FC = () => {
                               .map(lane => {
                                 const ath = athleteMap.get(lane.athleteId);
                                 const clb = ath ? clubMap.get(ath.clubId) : null;
+                                const regText = ath?.regNumber || ath?.nik || '-';
+                                const nameText = ath?.name || 'Tanpa Nama';
+                                const clubText = `${clb?.name || '-'} (${clb?.code || '-'})`;
+                                const regSizeClass = regText.length > 13 ? 'text-[8.5px]' : 'text-[9.5px]';
+                                const nameSizeClass =
+                                  nameText.length > 36
+                                    ? 'text-[7.5px]'
+                                    : nameText.length > 28
+                                    ? 'text-[8.5px]'
+                                    : nameText.length > 22
+                                    ? 'text-[9.5px]'
+                                    : 'text-[10.5px]';
+                                const clubSizeClass =
+                                  clubText.length > 36
+                                    ? 'text-[7.5px]'
+                                    : clubText.length > 28
+                                    ? 'text-[8.5px]'
+                                    : clubText.length > 22
+                                    ? 'text-[9.5px]'
+                                    : 'text-[10.5px]';
                                 return (
                                   <tr key={`buku-heat-${heat.heatNumber}-lane-${lane.laneNumber}`} className="hover:bg-slate-50">
-                                    <td className="border border-black px-1 py-1 text-center font-mono font-bold text-black">{lane.laneNumber}</td>
-                                    <td className="border border-black px-1.5 py-1 text-center font-mono font-bold text-black">{ath?.regNumber || ath?.nik || '-'}</td>
-                                    <td className="border border-black px-2 py-1 text-left font-bold uppercase text-black">{ath?.name || 'Tanpa Nama'}</td>
-                                    <td className="border border-black px-1 py-1 text-center font-semibold text-black">{ath?.gender === 'MALE' ? 'L' : 'P'}</td>
-                                    <td className="border border-black px-1 py-1 text-center font-medium text-black">{getKU(ath?.ageGroup || '', ath?.age || 0)}</td>
-                                    <td className="border border-black px-2 py-1 text-left uppercase font-medium text-black">{clb?.name || '-'} ({clb?.code || '-'})</td>
-                                    <td className="border border-black px-1.5 py-1 text-center font-mono font-bold text-black">{lane.seedTime || 'NT'}</td>
+                                    <td className="border border-black px-1 py-1 text-center font-mono font-bold text-black whitespace-nowrap print-nowrap-cell">{lane.laneNumber}</td>
+                                    <td className={`border border-black px-1 py-1 text-center font-mono font-bold text-black whitespace-nowrap print-nowrap-cell ${regSizeClass}`}>{regText}</td>
+                                    <td className={`border border-black px-1.5 py-1 text-left font-bold uppercase text-black whitespace-nowrap print-nowrap-cell ${nameSizeClass}`}>{nameText}</td>
+                                    <td className="border border-black px-1 py-1 text-center font-semibold text-black whitespace-nowrap print-nowrap-cell">{ath?.gender === 'MALE' ? 'L' : 'P'}</td>
+                                    <td className="border border-black px-1 py-1 text-center font-medium text-black whitespace-nowrap print-nowrap-cell">{getKU(ath?.ageGroup || '', ath?.age || 0)}</td>
+                                    <td className={`border border-black px-1.5 py-1 text-left uppercase font-medium text-black whitespace-nowrap print-nowrap-cell ${clubSizeClass}`}>{clubText}</td>
+                                    <td className="border border-black px-1 py-1 text-center font-mono font-bold text-black whitespace-nowrap print-nowrap-cell">{lane.seedTime || 'NT'}</td>
                                   </tr>
                                 );
                               })}
@@ -1567,25 +1612,25 @@ export const PrintModal: React.FC = () => {
                       </div>
 
                       {/* Starting Table */}
-                      <table className="print-start-list-table print-entry-list-table w-full text-xs border border-black border-collapse mb-3 print:mb-1.5">
+                      <table className="print-start-list-table print-entry-list-table w-full text-[10.5px] border border-black border-collapse mb-3 print:mb-1.5 table-fixed">
                         <colgroup>
-                          <col style={{ width: '6%' }} />
-                          <col style={{ width: '14%' }} />
-                          <col style={{ width: '36%' }} />
-                          <col style={{ width: '6%' }} />
-                          <col style={{ width: '8%' }} />
-                          <col style={{ width: '18%' }} />
-                          <col style={{ width: '12%' }} />
+                          <col style={{ width: '5.5%' }} />
+                          <col style={{ width: '13.5%' }} />
+                          <col style={{ width: '31%' }} />
+                          <col style={{ width: '5%' }} />
+                          <col style={{ width: '5%' }} />
+                          <col style={{ width: '29%' }} />
+                          <col style={{ width: '11%' }} />
                         </colgroup>
                         <thead>
                           <tr>
-                            <th className="border border-black px-1 py-1 text-center font-bold text-red-600">LINT</th>
-                            <th className="border border-black px-1.5 py-1 text-center font-bold text-red-600">NO. REG</th>
-                            <th className="border border-black px-2 py-1 text-left font-bold text-red-600">NAMA LENGKAP ATLET</th>
-                            <th className="border border-black px-1 py-1 text-center font-bold text-red-600">L/P</th>
-                            <th className="border border-black px-1 py-1 text-center font-bold text-red-600">KU</th>
-                            <th className="border border-black px-2 py-1 text-left font-bold text-red-600">KLUB RENANG</th>
-                            <th className="border border-black px-1.5 py-1 text-center font-bold text-red-600">SEED TIME</th>
+                            <th className="border border-black px-1 py-1 text-center font-bold text-red-600 whitespace-nowrap print-nowrap-cell">LINT</th>
+                            <th className="border border-black px-1 py-1 text-center font-bold text-red-600 whitespace-nowrap print-nowrap-cell">NO. REG</th>
+                            <th className="border border-black px-1.5 py-1 text-center font-bold text-red-600 whitespace-nowrap print-nowrap-cell">NAMA LENGKAP ATLET</th>
+                            <th className="border border-black px-1 py-1 text-center font-bold text-red-600 whitespace-nowrap print-nowrap-cell">L/P</th>
+                            <th className="border border-black px-1 py-1 text-center font-bold text-red-600 whitespace-nowrap print-nowrap-cell">KU</th>
+                            <th className="border border-black px-1.5 py-1 text-center font-bold text-red-600 whitespace-nowrap print-nowrap-cell">KLUB RENANG</th>
+                            <th className="border border-black px-1 py-1 text-center font-bold text-red-600 whitespace-nowrap print-nowrap-cell">SEED TIME</th>
                           </tr>
                         </thead>
                         <tbody>
@@ -1594,15 +1639,35 @@ export const PrintModal: React.FC = () => {
                             .map(lane => {
                               const ath = athleteMap.get(lane.athleteId);
                               const clb = ath ? clubMap.get(ath.clubId) : null;
+                              const regText = ath?.regNumber || ath?.nik || '-';
+                              const nameText = ath?.name || 'Tanpa Nama';
+                              const clubText = `${clb?.name || '-'} (${clb?.code || '-'})`;
+                              const regSizeClass = regText.length > 13 ? 'text-[8.5px]' : 'text-[9.5px]';
+                              const nameSizeClass =
+                                nameText.length > 36
+                                  ? 'text-[7.5px]'
+                                  : nameText.length > 28
+                                  ? 'text-[8.5px]'
+                                  : nameText.length > 22
+                                  ? 'text-[9.5px]'
+                                  : 'text-[10.5px]';
+                              const clubSizeClass =
+                                clubText.length > 36
+                                  ? 'text-[7.5px]'
+                                  : clubText.length > 28
+                                  ? 'text-[8.5px]'
+                                  : clubText.length > 22
+                                  ? 'text-[9.5px]'
+                                  : 'text-[10.5px]';
                               return (
                                 <tr key={`startlist-heat-${heat.heatNumber}-lane-${lane.laneNumber}`} className="hover:bg-slate-50">
-                                  <td className="border border-black px-1 py-1 text-center font-mono font-bold text-black">{lane.laneNumber}</td>
-                                  <td className="border border-black px-1.5 py-1 text-center font-mono font-bold text-black">{ath?.regNumber || ath?.nik || '-'}</td>
-                                  <td className="border border-black px-2 py-1 text-left font-bold uppercase text-black">{ath?.name || 'Tanpa Nama'}</td>
-                                  <td className="border border-black px-1 py-1 text-center font-semibold text-black">{ath?.gender === 'MALE' ? 'L' : 'P'}</td>
-                                  <td className="border border-black px-1 py-1 text-center font-medium text-black">{getKU(ath?.ageGroup || '', ath?.age || 0)}</td>
-                                  <td className="border border-black px-2 py-1 text-left uppercase font-medium text-black">{clb?.name || '-'} ({clb?.code || '-'})</td>
-                                  <td className="border border-black px-1.5 py-1 text-center font-mono font-bold text-black">{lane.seedTime || 'NT'}</td>
+                                  <td className="border border-black px-1 py-1 text-center font-mono font-bold text-black whitespace-nowrap print-nowrap-cell">{lane.laneNumber}</td>
+                                  <td className={`border border-black px-1 py-1 text-center font-mono font-bold text-black whitespace-nowrap print-nowrap-cell ${regSizeClass}`}>{regText}</td>
+                                  <td className={`border border-black px-1.5 py-1 text-left font-bold uppercase text-black whitespace-nowrap print-nowrap-cell ${nameSizeClass}`}>{nameText}</td>
+                                  <td className="border border-black px-1 py-1 text-center font-semibold text-black whitespace-nowrap print-nowrap-cell">{ath?.gender === 'MALE' ? 'L' : 'P'}</td>
+                                  <td className="border border-black px-1 py-1 text-center font-medium text-black whitespace-nowrap print-nowrap-cell">{getKU(ath?.ageGroup || '', ath?.age || 0)}</td>
+                                  <td className={`border border-black px-1.5 py-1 text-left uppercase font-medium text-black whitespace-nowrap print-nowrap-cell ${clubSizeClass}`}>{clubText}</td>
+                                  <td className="border border-black px-1 py-1 text-center font-mono font-bold text-black whitespace-nowrap print-nowrap-cell">{lane.seedTime || 'NT'}</td>
                                 </tr>
                               );
                             })}
@@ -1652,13 +1717,13 @@ export const PrintModal: React.FC = () => {
                 <thead className="bg-slate-100 border-b border-slate-300 font-bold text-slate-700 text-[11px]">
                   <tr>
                     <th className="py-2 px-2 text-center border-r w-12">Peringkat</th>
-                    <th className="py-2 px-3 border-r">Nama Perenang</th>
-                    <th className="py-2 px-3 border-r font-mono">No. Register</th>
-                    <th className="py-2 px-3 border-r">Klub</th>
+                    <th className="py-2 px-3 text-center border-r">Nama Perenang</th>
+                    <th className="py-2 px-3 text-center border-r font-mono">No. Register</th>
+                    <th className="py-2 px-3 text-center border-r">Klub</th>
                     <th className="py-2 px-2 text-center border-r font-mono">S/L</th>
-                    <th className="py-2 px-3 text-right font-mono border-r">Waktu Finis</th>
-                    <th className="py-2 px-3 text-right font-mono border-r">Selisih</th>
-                    <th className="py-2 px-3">Keterangan</th>
+                    <th className="py-2 px-3 text-center font-mono border-r">Waktu Finis</th>
+                    <th className="py-2 px-3 text-center font-mono border-r">Selisih</th>
+                    <th className="py-2 px-3 text-center">Keterangan</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200">
@@ -1713,13 +1778,13 @@ export const PrintModal: React.FC = () => {
                 <thead className="bg-slate-100 border-b border-slate-300 font-bold text-slate-700 text-[11px]">
                   <tr>
                     <th className="py-2 px-2 text-center border-r w-12">Peringkat</th>
-                    <th className="py-2 px-3 border-r">Klub / Kontingen Club</th>
+                    <th className="py-2 px-3 text-center border-r">Klub / Kontingen Club</th>
                     <th className="py-2 px-2 text-center border-r">Daerah</th>
                     <th className="py-2 px-2 text-center border-r bg-amber-100/50">Emas</th>
                     <th className="py-2 px-2 text-center border-r bg-slate-200/50">Perak</th>
                     <th className="py-2 px-2 text-center border-r bg-amber-200/30">Perunggu</th>
                     <th className="py-2 px-2 text-center border-r font-bold">Total Medali</th>
-                    <th className="py-2 px-3 text-right font-bold text-sky-800">Total Skor Poin</th>
+                    <th className="py-2 px-3 text-center font-bold text-sky-800">Total Skor Poin</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200">
@@ -1811,15 +1876,15 @@ export const PrintModal: React.FC = () => {
                           <thead className="bg-slate-50 border-b border-slate-300 font-bold text-slate-700 text-[10.5px]">
                             <tr>
                               <th className="py-1.5 px-1.5 text-center border-r whitespace-nowrap">Rank</th>
-                              <th className="py-1.5 px-2.5 border-r print-nowrap-cell whitespace-nowrap">Nama Perenang</th>
+                              <th className="py-1.5 px-2.5 text-center border-r print-nowrap-cell whitespace-nowrap">Nama Perenang</th>
                               <th className="py-1.5 px-1 text-center border-r whitespace-nowrap">PA/PI</th>
                               <th className="py-1.5 px-1 text-center border-r whitespace-nowrap">KU</th>
-                              <th className="py-1.5 px-2.5 border-r print-nowrap-cell whitespace-nowrap">Klub</th>
+                              <th className="py-1.5 px-2.5 text-center border-r print-nowrap-cell whitespace-nowrap">Klub</th>
                               <th className="py-1.5 px-1 text-center border-r whitespace-nowrap">Emas</th>
                               <th className="py-1.5 px-1 text-center border-r whitespace-nowrap">Perak</th>
                               <th className="py-1.5 px-1 text-center border-r whitespace-nowrap">Perunggu</th>
                               <th className="py-1.5 px-1 text-center border-r whitespace-nowrap">Rekor</th>
-                              <th className="py-1.5 px-2 text-right font-bold text-sky-800 whitespace-nowrap">Total Skor</th>
+                              <th className="py-1.5 px-2 text-center font-bold text-sky-800 whitespace-nowrap">Total Skor</th>
                             </tr>
                           </thead>
                           <tbody className="divide-y divide-slate-200">
@@ -1892,13 +1957,13 @@ export const PrintModal: React.FC = () => {
                     <thead>
                       <tr className="border-b-2 border-slate-900 text-slate-800 font-bold uppercase text-[10px]">
                         <th className="py-2 px-2 text-center w-8">No</th>
-                        <th className="py-2 px-2 w-16">Waktu</th>
-                        <th className="py-2 px-2">Acara / Nomor</th>
+                        <th className="py-2 px-2 text-center w-16">Waktu</th>
+                        <th className="py-2 px-2 text-center">Acara / Nomor</th>
                         <th className="py-2 px-2 text-center w-24">Seri/Lintasan</th>
-                        <th className="py-2 px-2">Nama Perenang</th>
-                        <th className="py-2 px-2">Klub / Kontingen</th>
+                        <th className="py-2 px-2 text-center">Nama Perenang</th>
+                        <th className="py-2 px-2 text-center">Klub / Kontingen</th>
                         <th className="py-2 px-2 font-mono text-center w-20">Aturan</th>
-                        <th className="py-2 px-2">Alasan & Keputusan Wasit</th>
+                        <th className="py-2 px-2 text-center">Alasan & Keputusan Wasit</th>
                         <th className="py-2 px-2 text-center w-24">Status</th>
                       </tr>
                     </thead>
