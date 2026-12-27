@@ -14,7 +14,7 @@ import {
   getCategoryLetter 
 } from '../utils/timeUtils';
 import { groupBestSwimmersByAgeGroup, matchesSwimmerAgeGroup } from '../utils/scoring';
-import { Printer, X, Download, Filter, Sparkles, Edit3 } from 'lucide-react';
+import { Printer, X, Download, Filter, Sparkles, Edit3, ChevronDown, Check } from 'lucide-react';
 import { SwimEvent } from '../types/swim';
 import { LetterheadBanner } from './LetterheadBanner';
 
@@ -41,7 +41,9 @@ export const PrintModal: React.FC = () => {
     getEventAgeGroupsLabel
   } = useSwimData();
 
-  const [selectedClubId, setSelectedClubId] = useState<string>('ALL');
+  const [selectedClubIds, setSelectedClubIds] = useState<string[]>([]);
+  const [showClubPicker, setShowClubPicker] = useState<boolean>(false);
+  const clubPickerRef = useRef<HTMLDivElement | null>(null);
   const [selectedNomorEventId, setSelectedNomorEventId] = useState<string>('ALL');
   const [bestSwimmerKUFilter, setBestSwimmerKUFilter] = useState<string>('ALL');
   const [bestSwimmerGenderFilter, setBestSwimmerGenderFilter] = useState<'ALL' | 'MALE' | 'FEMALE'>('ALL');
@@ -229,10 +231,11 @@ export const PrintModal: React.FC = () => {
       }
       if (activePrintDoc === 'entry_list') {
         if (printTargetClubId) {
-          setSelectedClubId(printTargetClubId);
+          setSelectedClubIds([printTargetClubId]);
         } else {
-          setSelectedClubId('ALL');
+          setSelectedClubIds([]);
         }
+        setShowClubPicker(false);
       }
     } else if (activePrintDoc === 'best_swimmer') {
       setBestSwimmerKUFilter(printTargetAgeGroup || 'ALL');
@@ -241,10 +244,81 @@ export const PrintModal: React.FC = () => {
     }
   }, [activePrintDoc, printTargetEventId, printTargetClubId, printTargetAgeGroup, clubs]);
 
-  // Sync contact details when selectedClubId changes
+  // Close multi-select club picker when clicking outside
   useEffect(() => {
-    if (selectedClubId !== 'ALL') {
-      const c = clubMap.get(selectedClubId);
+    if (!showClubPicker) return;
+    const handleClickOutside = (event: MouseEvent) => {
+      if (clubPickerRef.current && !clubPickerRef.current.contains(event.target as Node)) {
+        setShowClubPicker(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, [showClubPicker]);
+
+  const activeSelectedClubIds = useMemo(
+    () => selectedClubIds.filter(id => clubMap.has(id)),
+    [selectedClubIds, clubMap]
+  );
+
+  const selectedClubIdSet = useMemo(
+    () => new Set(activeSelectedClubIds),
+    [activeSelectedClubIds]
+  );
+
+  const isAllClubsSelected = activeSelectedClubIds.length === 0;
+  const isSingleClubSelected = activeSelectedClubIds.length === 1;
+  const singleSelectedClubId = isSingleClubSelected ? activeSelectedClubIds[0] : null;
+  const isMultipleClubsSelected = activeSelectedClubIds.length > 1;
+
+  const selectedClubSummary = useMemo(() => {
+    if (isAllClubsSelected) {
+      return {
+        clubCount: clubEntryStats.list.filter(c => c.totalAthletes > 0).length,
+        totalAthletes: clubEntryStats.grandTotals.totalAthletes,
+        maleAthletes: clubEntryStats.grandTotals.maleAthletes,
+        femaleAthletes: clubEntryStats.grandTotals.femaleAthletes,
+        totalNomorLomba: clubEntryStats.grandTotals.totalNomorLomba,
+      };
+    }
+
+    let totalAthletes = 0;
+    let maleAthletes = 0;
+    let femaleAthletes = 0;
+    let totalNomorLomba = 0;
+    activeSelectedClubIds.forEach(id => {
+      const st = clubEntryStats.map.get(id);
+      if (st) {
+        totalAthletes += st.totalAthletes;
+        maleAthletes += st.maleAthletes;
+        femaleAthletes += st.femaleAthletes;
+        totalNomorLomba += st.totalNomorLomba;
+      }
+    });
+
+    return {
+      clubCount: activeSelectedClubIds.length,
+      totalAthletes,
+      maleAthletes,
+      femaleAthletes,
+      totalNomorLomba,
+    };
+  }, [isAllClubsSelected, activeSelectedClubIds, clubEntryStats]);
+
+  const toggleClubSelection = (clubId: string) => {
+    setSelectedClubIds(prev => {
+      const clean = prev.filter(id => clubMap.has(id));
+      if (clean.includes(clubId)) {
+        return clean.filter(id => id !== clubId);
+      }
+      return [...clean, clubId];
+    });
+  };
+
+  // Sync contact details when single selected club changes
+  useEffect(() => {
+    if (singleSelectedClubId) {
+      const c = clubMap.get(singleSelectedClubId);
       if (c) {
         setContactName(c.coach || 'Official Klub');
         setContactEmail(`${c.code.toLowerCase().replace(/[^a-z0-9]/g, '')}@gmail.com`);
@@ -255,7 +329,7 @@ export const PrintModal: React.FC = () => {
       setContactEmail(`sekretariat.${(championship.city || 'panitia').toLowerCase().replace(/\s+/g, '')}@akuatik.id`);
       setContactPhone('-');
     }
-  }, [selectedClubId, clubMap, championship]);
+  }, [singleSelectedClubId, clubMap, championship]);
 
   // Prepare Event Results if applicable
   const targetEvent = events.find(e => e.id === printTargetEventId) || events[0];
@@ -427,7 +501,7 @@ export const PrintModal: React.FC = () => {
     };
   }, [
     activePrintDoc,
-    selectedClubId,
+    activeSelectedClubIds,
     selectedNomorEventId,
     bukuAcaraSession,
     bestSwimmerKUFilter,
@@ -565,15 +639,15 @@ export const PrintModal: React.FC = () => {
     }[] = [];
 
     const filtered = athletes.filter(a => {
-      if (selectedClubId && selectedClubId !== 'ALL') {
-        return a.clubId === selectedClubId;
+      if (!isAllClubsSelected) {
+        return selectedClubIdSet.has(a.clubId);
       }
       return true;
     });
 
-    // Sort athletes: if ALL clubs, group by club first (A-Z), then sort by Name (Sesuai akte kelahiran) A-Z
+    // Sort athletes: if viewing ALL or multiple clubs, group by club first (A-Z), then sort by Name A-Z
     const sorted = [...filtered].sort((a, b) => {
-      if (selectedClubId === 'ALL') {
+      if (!isSingleClubSelected) {
         const clubA = (clubMap.get(a.clubId)?.name || 'INDEPENDEN').trim();
         const clubB = (clubMap.get(b.clubId)?.name || 'INDEPENDEN').trim();
         const clubCmp = clubA.localeCompare(clubB, 'id', { sensitivity: 'base' });
@@ -644,7 +718,7 @@ export const PrintModal: React.FC = () => {
     });
 
     return rows;
-  }, [activePrintDoc, athletes, selectedClubId, clubMap, eventMap]);
+  }, [activePrintDoc, athletes, isAllClubsSelected, isSingleClubSelected, selectedClubIdSet, clubMap, eventMap]);
 
   // Grouped events and participants for Nomor List printing
   const nomorListEvents = useMemo(() => {
@@ -911,7 +985,7 @@ export const PrintModal: React.FC = () => {
       }`}>
         
         {/* Modal Top Action Bar (hidden in print) */}
-        <div className="px-6 py-3.5 bg-slate-900 text-white flex flex-wrap items-center justify-between gap-3 shrink-0 print:hidden">
+        <div className="relative z-30 px-6 py-3.5 bg-slate-900 text-white flex flex-wrap items-center justify-between gap-3 shrink-0 print:hidden">
           <div className="flex items-center gap-2">
             <Printer className="w-4 h-4 text-sky-400" />
             <span className="font-bold text-sm">
@@ -936,32 +1010,123 @@ export const PrintModal: React.FC = () => {
             {/* Entry List Controls */}
             {activePrintDoc === 'entry_list' && (
               <>
-                <div className="flex items-center gap-1.5 bg-slate-800 rounded-lg px-2.5 py-1 text-xs">
-                  <span className="text-slate-400">Pilih Klub:</span>
-                  <select
-                    value={selectedClubId}
-                    onChange={(e) => setSelectedClubId(e.target.value)}
-                    className="bg-slate-700 text-white rounded px-2 py-0.5 text-xs font-semibold focus:outline-hidden"
+                <div ref={clubPickerRef} className="relative">
+                  <button
+                    type="button"
+                    onClick={() => setShowClubPicker(prev => !prev)}
+                    className="flex items-center gap-2 bg-slate-800 hover:bg-slate-700 border border-slate-700 rounded-lg px-2.5 py-1 text-xs cursor-pointer transition-colors"
                   >
-                    <option value="ALL">Semua Club ({clubEntryStats.grandTotals.totalNomorLomba} nomor lomba)</option>
-                    {clubs.map(c => {
-                      const stat = clubEntryStats.map.get(c.id);
-                      const totalNomor = stat ? stat.totalNomorLomba : 0;
-                      return (
-                        <option key={c.id} value={c.id}>
-                          {c.name} ({totalNomor} nomor lomba)
-                        </option>
-                      );
-                    })}
-                  </select>
+                    <span className="text-slate-400">Pilih Klub:</span>
+                    <span className="font-semibold text-white max-w-[200px] truncate">
+                      {isAllClubsSelected
+                        ? `Semua Club (${clubs.length})`
+                        : isSingleClubSelected && singleSelectedClubId
+                          ? `${clubMap.get(singleSelectedClubId)?.name || '1 Klub'}`
+                          : `${activeSelectedClubIds.length} Klub Dipilih`}
+                    </span>
+                    <ChevronDown className={`w-3.5 h-3.5 text-slate-400 transition-transform ${showClubPicker ? 'rotate-180' : ''}`} />
+                  </button>
+
+                  {showClubPicker && (
+                    <div className="absolute left-0 mt-1.5 w-80 max-w-[calc(100vw-3rem)] bg-white text-slate-900 rounded-xl shadow-2xl border border-slate-200 z-50 overflow-hidden">
+                      <div className="px-3 py-2 bg-slate-50 border-b border-slate-200 flex items-center justify-between gap-2">
+                        <span className="text-[11px] font-bold uppercase tracking-wide text-slate-600">
+                          Pilih Klub ({isAllClubsSelected ? 'Semua' : `${activeSelectedClubIds.length}/${clubs.length}`})
+                        </span>
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => setSelectedClubIds([])}
+                            className="text-[11px] font-semibold text-sky-700 hover:text-sky-900 cursor-pointer"
+                          >
+                            Semua Club
+                          </button>
+                          {!isAllClubsSelected && (
+                            <>
+                              <span className="text-slate-300">|</span>
+                              <button
+                                type="button"
+                                onClick={() => setSelectedClubIds(clubs.map(c => c.id))}
+                                className="text-[11px] font-semibold text-slate-600 hover:text-slate-900 cursor-pointer"
+                              >
+                                Centang Semua
+                              </button>
+                            </>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="max-h-64 overflow-y-auto divide-y divide-slate-100">
+                        <label
+                          className={`flex items-center gap-2.5 px-3 py-2 text-xs cursor-pointer transition-colors ${
+                            isAllClubsSelected ? 'bg-sky-50 font-semibold text-sky-900' : 'hover:bg-slate-50 text-slate-700'
+                          }`}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={isAllClubsSelected}
+                            onChange={() => setSelectedClubIds([])}
+                            className="rounded border-slate-300 text-sky-600 focus:ring-sky-500"
+                          />
+                          <span className="flex-1 truncate">Semua Club</span>
+                          <span className="text-[10.5px] font-mono text-slate-500 shrink-0">
+                            {clubEntryStats.grandTotals.totalNomorLomba} nomor
+                          </span>
+                        </label>
+
+                        {clubs.map(c => {
+                          const stat = clubEntryStats.map.get(c.id);
+                          const totalNomor = stat ? stat.totalNomorLomba : 0;
+                          const totalAth = stat ? stat.totalAthletes : 0;
+                          const isChecked = selectedClubIdSet.has(c.id);
+                          return (
+                            <label
+                              key={c.id}
+                              className={`flex items-center gap-2.5 px-3 py-2 text-xs cursor-pointer transition-colors ${
+                                isChecked ? 'bg-sky-50 font-semibold text-sky-900' : 'hover:bg-slate-50 text-slate-700'
+                              }`}
+                            >
+                              <input
+                                type="checkbox"
+                                checked={isChecked}
+                                onChange={() => toggleClubSelection(c.id)}
+                                className="rounded border-slate-300 text-sky-600 focus:ring-sky-500"
+                              />
+                              <div className="flex-1 min-w-0">
+                                <div className="truncate">{c.name}</div>
+                                <div className="text-[10px] font-mono text-slate-400">
+                                  {c.code} · {totalAth} atlet
+                                </div>
+                              </div>
+                              <span className="text-[10.5px] font-mono text-slate-500 shrink-0">
+                                {totalNomor} nomor
+                              </span>
+                            </label>
+                          );
+                        })}
+                      </div>
+
+                      <div className="px-3 py-2 bg-slate-50 border-t border-slate-200 flex items-center justify-between gap-2">
+                        <span className="text-[10.5px] text-slate-500">
+                          Total: <strong className="text-slate-800">{selectedClubSummary.totalNomorLomba}</strong> nomor ({selectedClubSummary.totalAthletes} atlet)
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setShowClubPicker(false)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 bg-sky-600 hover:bg-sky-700 text-white text-[11px] font-semibold rounded-md cursor-pointer transition-colors"
+                        >
+                          <Check className="w-3 h-3" />
+                          <span>Selesai</span>
+                        </button>
+                      </div>
+                    </div>
+                  )}
                 </div>
 
                 <div className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 bg-slate-800 border border-slate-700 text-xs rounded-lg">
                   <span className="text-slate-400">Total Nomor:</span>
                   <span className="font-mono font-bold text-amber-300">
-                    {selectedClubId === 'ALL'
-                      ? `${clubEntryStats.grandTotals.totalNomorLomba} Nomor`
-                      : `${clubEntryStats.map.get(selectedClubId)?.totalNomorLomba || 0} Nomor`}
+                    {selectedClubSummary.totalNomorLomba} Nomor
                   </span>
                 </div>
 
@@ -1246,7 +1411,7 @@ export const PrintModal: React.FC = () => {
           className="p-6 sm:p-10 overflow-y-auto printable-content font-sans text-slate-900 space-y-6 print:p-0 print:m-0 print:space-y-4 print:overflow-visible print:w-full"
         >
           
-          {/* Official Letterhead (KOP SURAT RESMI) - Hidden for entry_list, nomor_list, start_list, and buku_acara as they have dedicated official headers */}
+          {/* Official Letterhead (KOP SURAT RESMI) - entry_list, nomor_list, start_list, and buku_acara render their own dedicated LetterheadBanner */}
           {activePrintDoc !== 'entry_list' && activePrintDoc !== 'nomor_list' && activePrintDoc !== 'start_list' && activePrintDoc !== 'start_list_all' && activePrintDoc !== 'buku_acara' && (
             <LetterheadBanner
               logoLeft={championship.letterheadLogoLeft}
@@ -1271,37 +1436,43 @@ export const PrintModal: React.FC = () => {
           {/* ========================================================================= */}
           {activePrintDoc === 'entry_list' && (
             <div className="space-y-4 print:space-y-2 font-sans text-black">
-              {/* Header Title & Contact Line */}
-              <div className="text-center pb-2">
+              {/* Official Letterhead Header Title & Contact Line */}
+              <LetterheadBanner
+                logoLeft={championship.letterheadLogoLeft}
+                logoRight={championship.letterheadLogoRight}
+                logoLeftSize={championship.letterheadLogoLeftSize}
+                logoRightSize={championship.letterheadLogoRightSize}
+                className="pb-2 border-b-2 border-black"
+              >
                 <h1 className="text-xl sm:text-2xl font-bold tracking-[0.45em] uppercase text-black font-sans select-none">
                   E n t r y &nbsp; L i s t
                 </h1>
                 <div className="text-xs sm:text-sm font-normal text-black mt-1">
                   {contactName} &lt;{contactEmail}&gt; {contactPhone}
                 </div>
-              </div>
+              </LetterheadBanner>
 
               {/* Official Information Banner: Club & Total Nomor Lomba */}
-              {selectedClubId !== 'ALL' ? (
+              {isSingleClubSelected && singleSelectedClubId ? (
                 <div className="border border-black bg-white px-3 py-2 text-black text-xs flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <span className="font-bold text-red-600">CLUB:</span>{' '}
                     <span className="font-bold uppercase tracking-wide">
-                      {clubMap.get(selectedClubId)?.name || 'KLUB RENANG'}
+                      {clubMap.get(singleSelectedClubId)?.name || 'KLUB RENANG'}
                     </span>{' '}
-                    <span className="text-[11px] text-slate-500 font-mono">({clubMap.get(selectedClubId)?.code})</span>
+                    <span className="text-[11px] text-slate-500 font-mono">({clubMap.get(singleSelectedClubId)?.code})</span>
                   </div>
                   <div className="flex flex-wrap items-center gap-3">
                     <div>
-                      Jumlah Atlet: <strong className="font-bold">{clubEntryStats.map.get(selectedClubId)?.totalAthletes || 0}</strong> Orang{' '}
+                      Jumlah Atlet: <strong className="font-bold">{selectedClubSummary.totalAthletes}</strong> Orang{' '}
                       <span className="text-[10.5px] text-slate-500">
-                        ({clubEntryStats.map.get(selectedClubId)?.maleAthletes || 0} PA / {clubEntryStats.map.get(selectedClubId)?.femaleAthletes || 0} PI)
+                        ({selectedClubSummary.maleAthletes} PA / {selectedClubSummary.femaleAthletes} PI)
                       </span>
                     </div>
                     <div className="border-l border-red-600 pl-2.5 font-bold text-red-600">
                       TOTAL NOMOR LOMBA DIIKUTI:{' '}
                       <span className="text-xs font-bold text-red-600">
-                        {clubEntryStats.map.get(selectedClubId)?.totalNomorLomba || 0}
+                        {selectedClubSummary.totalNomorLomba}
                       </span>{' '}
                       NOMOR LOMBA
                     </div>
@@ -1310,43 +1481,32 @@ export const PrintModal: React.FC = () => {
               ) : (
                 <div className="border border-black bg-white px-3 py-2 text-black text-xs flex flex-wrap items-center justify-between gap-2">
                   <div>
-                    <span className="font-bold text-red-600">DAFTAR ENTRI SELURUH ClUB</span>{' '}
+                    <span className="font-bold text-red-600">
+                      {isMultipleClubsSelected ? `DAFTAR ENTRI ${activeSelectedClubIds.length} CLUB TERPILIH` : 'DAFTAR ENTRI SELURUH CLUB'}
+                    </span>{' '}
                     <span className="text-[11px] text-slate-500">
-                      ({clubEntryStats.list.filter(c => c.totalAthletes > 0).length} Club Terdaftar)
+                      {isMultipleClubsSelected
+                        ? `(${activeSelectedClubIds.map(id => clubMap.get(id)?.code || clubMap.get(id)?.name || '').filter(Boolean).join(', ')})`
+                        : `(${selectedClubSummary.clubCount} Club Terdaftar)`}
                     </span>
                   </div>
                   <div className="flex flex-wrap items-center gap-3">
                     <div>
-                      Total Atlet: <strong className="font-bold">{clubEntryStats.grandTotals.totalAthletes}</strong> Orang{' '}
+                      Total Atlet: <strong className="font-bold">{selectedClubSummary.totalAthletes}</strong> Orang{' '}
                       <span className="text-[10.5px] text-slate-500">
-                        ({clubEntryStats.grandTotals.maleAthletes} PA / {clubEntryStats.grandTotals.femaleAthletes} PI)
+                        ({selectedClubSummary.maleAthletes} PA / {selectedClubSummary.femaleAthletes} PI)
                       </span>
                     </div>
                     <div className="border-l border-red-600 pl-2.5 font-bold text-red-600">
                       TOTAL KESELURUHAN NOMOR LOMBA:{' '}
                       <span className="text-xs font-bold text-red-600">
-                        {clubEntryStats.grandTotals.totalNomorLomba}
+                        {selectedClubSummary.totalNomorLomba}
                       </span>{' '}
                       NOMOR LOMBA
                     </div>
                   </div>
                 </div>
               )}
-
-              {/* Screen tip for portrait printing */}
-              <div className="bg-sky-50 border border-sky-200 text-sky-900 px-3.5 py-2 rounded-lg text-xs flex flex-wrap items-center justify-between gap-2 print:hidden">
-                <div className="flex items-center gap-2">
-                  <span className="font-bold uppercase tracking-wider text-[10px] bg-sky-200 text-sky-900 px-1.5 py-0.5 rounded">
-                    A4 POTRET (PAS LEBAR HALAMAN)
-                  </span>
-                  <span>
-                    Format cetak diatur ke <strong>A4 Portrait (210 × 297 mm)</strong> dengan margin kiri/atas 1,5 cm &amp; kanan/bawah 1 cm.
-                  </span>
-                </div>
-                <span className="text-[11px] text-sky-700">
-                  Saat dialog cetak browser muncul, pastikan orientasi <strong>Portrait</strong> &amp; Skala <strong>Sesuaikan / Pas Lebar</strong>.
-                </span>
-              </div>
 
               {/* Grid Table with Black Solid Borders and Red Bold Headers */}
               <div className="overflow-x-auto w-full print:overflow-visible">
@@ -1391,13 +1551,13 @@ export const PrintModal: React.FC = () => {
                   </thead>
                   <tbody>
                     {entryListRows.map((row, idx) => {
-                      const isFirstOfClub = selectedClubId === 'ALL' && (idx === 0 || row.clubId !== entryListRows[idx - 1]?.clubId);
-                      const isLastOfClub = selectedClubId === 'ALL' && (idx === entryListRows.length - 1 || row.clubId !== entryListRows[idx + 1]?.clubId);
+                      const isFirstOfClub = !isSingleClubSelected && (idx === 0 || row.clubId !== entryListRows[idx - 1]?.clubId);
+                      const isLastOfClub = !isSingleClubSelected && (idx === entryListRows.length - 1 || row.clubId !== entryListRows[idx + 1]?.clubId);
                       const clubStat = clubEntryStats.map.get(row.clubId);
 
                       return (
                         <React.Fragment key={idx}>
-                          {/* Club Section Header when viewing ALL clubs */}
+                          {/* Club Section Header when viewing ALL or multiple clubs */}
                           {isFirstOfClub && (
                             <tr className="bg-slate-100/90 border-t-2 border-b border-black font-bold">
                               <td colSpan={8} className="border border-black px-2.5 py-1.5 text-left text-black font-extrabold text-[11px]">
@@ -1475,9 +1635,7 @@ export const PrintModal: React.FC = () => {
                   </span>
                   {' · '}
                   <span className="font-bold text-red-600">
-                    {selectedClubId === 'ALL'
-                      ? `${clubEntryStats.grandTotals.totalNomorLomba} nomor lomba diikuti oleh ${clubEntryStats.grandTotals.totalAthletes} atlet`
-                      : `${clubEntryStats.map.get(selectedClubId)?.totalNomorLomba || 0} nomor lomba diikuti oleh ${clubEntryStats.map.get(selectedClubId)?.totalAthletes || 0} atlet`}
+                    {`${selectedClubSummary.totalNomorLomba} nomor lomba diikuti oleh ${selectedClubSummary.totalAthletes} atlet`}
                   </span>
                 </div>
                 <div className="text-slate-600">

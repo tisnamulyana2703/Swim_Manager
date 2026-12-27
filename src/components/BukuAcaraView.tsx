@@ -6,6 +6,7 @@
 import React, { useState, useMemo } from 'react';
 import { useSwimData } from '../context/SwimDataContext';
 import { formatAgeGroupLabel, getCategoryLetter, STROKE_LABELS, formatChampionshipDateRange } from '../utils/timeUtils';
+import { LetterheadBanner } from './LetterheadBanner';
 import { 
   BookOpen, 
   Printer, 
@@ -366,19 +367,26 @@ export const BukuAcaraView: React.FC = () => {
       <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-6 sm:p-10 space-y-8 printable-content">
         
         {/* Document Official Header */}
-        <div className="border-b-2 border-slate-900 pb-5 text-center">
-          <h2 className="text-xl sm:text-2xl font-black text-slate-950 uppercase tracking-tight">
-            {championship.name}
-          </h2>
-          {championship.subTitle && (
-            <p className="text-xs sm:text-sm font-semibold text-slate-700 mt-1">
-              {championship.subTitle}
-            </p>
-          )}
+        <div className="border-b-2 border-slate-900 pb-5">
+          <LetterheadBanner
+            logoLeft={championship.letterheadLogoLeft}
+            logoRight={championship.letterheadLogoRight}
+            logoLeftSize={championship.letterheadLogoLeftSize}
+            logoRightSize={championship.letterheadLogoRightSize}
+          >
+            <h2 className="text-xl sm:text-2xl font-black text-slate-950 uppercase tracking-tight">
+              {championship.name}
+            </h2>
+            {championship.subTitle && (
+              <p className="text-xs sm:text-sm font-semibold text-slate-700 mt-1">
+                {championship.subTitle}
+              </p>
+            )}
 
-          <div className="inline-block mt-2 px-3 py-0.5 bg-amber-100 text-amber-900 border border-amber-300 font-extrabold text-xs uppercase tracking-wider rounded">
-            BUKU ACARA RESMI (OFFICIAL MEET PROGRAM & START LIST)
-          </div>
+            <div className="inline-block mt-2 px-3 py-0.5 bg-amber-100 text-amber-900 border border-amber-300 font-extrabold text-xs uppercase tracking-wider rounded">
+              BUKU ACARA RESMI (OFFICIAL MEET PROGRAM & START LIST)
+            </div>
+          </LetterheadBanner>
 
           <div className="flex flex-wrap items-center justify-center gap-3 sm:gap-4 text-xs text-slate-600 mt-3 pt-3 border-t border-slate-200">
             <div className="flex items-center gap-1">

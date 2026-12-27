@@ -6,6 +6,7 @@
 import React, { useState, useMemo } from 'react';
 import { useSwimData } from '../context/SwimDataContext';
 import { IncidentReport, IncidentCategory, IncidentStatus } from '../types/swim';
+import { LetterheadBanner } from './LetterheadBanner';
 import { 
   AlertTriangle, 
   Plus, 
@@ -847,7 +848,13 @@ export const IncidentsView: React.FC = () => {
         return (
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-2xs p-4">
             <div className="bg-white rounded-xl shadow-xl border border-slate-200 max-w-lg w-full p-6 text-slate-900">
-              <div className="border-b-2 border-slate-900 pb-3 mb-4 text-center">
+              <LetterheadBanner
+                logoLeft={championship.letterheadLogoLeft}
+                logoRight={championship.letterheadLogoRight}
+                logoLeftSize={championship.letterheadLogoLeftSize}
+                logoRightSize={championship.letterheadLogoRightSize}
+                className="border-b-2 border-slate-900 pb-3 mb-4"
+              >
                 <div className="text-[11px] font-bold tracking-wider uppercase text-slate-600">
                   PB Akuatik Indonesia · Official Disqualification Notice
                 </div>
@@ -857,7 +864,7 @@ export const IncidentsView: React.FC = () => {
                 <div className="text-xs text-slate-500">
                   {championship.name} · {championship.venue}
                 </div>
-              </div>
+              </LetterheadBanner>
 
               <div className="space-y-2.5 text-xs">
                 <div className="flex justify-between border-b border-slate-100 pb-1">
