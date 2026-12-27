@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useLayoutEffect, useRef, useCallback } from 'react';
 import { useSwimData } from '../context/SwimDataContext';
 import { 
   STROKE_LABELS, 
@@ -51,6 +51,7 @@ export const PrintModal: React.FC = () => {
   const [contactPhone, setContactPhone] = useState<string>('');
   const [showEditContact, setShowEditContact] = useState<boolean>(false);
   const [bukuAcaraSession, setBukuAcaraSession] = useState<string>('ALL');
+  const printableRef = useRef<HTMLDivElement | null>(null);
 
   const clubMap = useMemo(() => new Map(clubs.map(c => [c.id, c])), [clubs]);
   const eventMap = useMemo(() => new Map(events.map(e => [e.id, e])), [events]);
@@ -259,7 +260,120 @@ export const PrintModal: React.FC = () => {
   // Prepare Event Results if applicable
   const targetEvent = events.find(e => e.id === printTargetEventId) || events[0];
 
+  const applyShrinkToFit = useCallback(() => {
+    const container = printableRef.current;
+    if (!container) return;
+
+    // Exact usable width of A4 Portrait (21cm - 1.5cm left - 1cm right = 18.5cm @ 96dpi)
+    const A4_PORTRAIT_INNER_PX = 699;
+    const MIN_FONT_PX = 5;
+    const range = document.createRange();
+
+    const tables = container.querySelectorAll<HTMLTableElement>('table');
+    tables.forEach((table) => {
+      const tableRect = table.getBoundingClientRect();
+      if (tableRect.width <= 0) return;
+
+      const cells = table.querySelectorAll<HTMLTableCellElement>('th, td');
+      cells.forEach((cell) => {
+        if (cell.colSpan > 1) return;
+
+        // Remember original font size once so repeated passes never compound shrinkage
+        let baseFontSize = parseFloat(cell.dataset.baseFontSize || '');
+        if (!baseFontSize || Number.isNaN(baseFontSize)) {
+          const prevInline = cell.style.fontSize;
+          cell.style.fontSize = '';
+          const computedBase = parseFloat(window.getComputedStyle(cell).fontSize) || 10.5;
+          cell.dataset.baseFontSize = String(computedBase);
+          baseFontSize = computedBase;
+          cell.style.fontSize = prevInline;
+        }
+
+        cell.style.whiteSpace = 'nowrap';
+        cell.style.fontSize = `${baseFontSize}px`;
+
+        const cellRect = cell.getBoundingClientRect();
+        if (cellRect.width <= 0) return;
+
+        const cs = window.getComputedStyle(cell);
+        const padX = Math.max(
+          (parseFloat(cs.paddingLeft) || 0) + (parseFloat(cs.paddingRight) || 0),
+          4
+        );
+        const screenInnerWidth = cellRect.width - padX - 2;
+        const a4InnerWidth = (cellRect.width / tableRect.width) * A4_PORTRAIT_INNER_PX - padX - 2;
+        const targetWidth = Math.min(screenInnerWidth, a4InnerWidth);
+        if (targetWidth <= 6) return;
+
+        range.selectNodeContents(cell);
+        let measuredWidth = range.getBoundingClientRect().width;
+
+        if (measuredWidth > targetWidth) {
+          let nextSize = Math.max(MIN_FONT_PX, baseFontSize * (targetWidth / measuredWidth) * 0.96);
+          cell.style.fontSize = `${nextSize.toFixed(2)}px`;
+
+          range.selectNodeContents(cell);
+          measuredWidth = range.getBoundingClientRect().width;
+          if (measuredWidth > targetWidth && nextSize > MIN_FONT_PX) {
+            nextSize = Math.max(MIN_FONT_PX, nextSize * (targetWidth / measuredWidth) * 0.95);
+            cell.style.fontSize = `${nextSize.toFixed(2)}px`;
+          }
+        }
+      });
+    });
+  }, []);
+
+  useLayoutEffect(() => {
+    if (!activePrintDoc) return;
+    applyShrinkToFit();
+
+    const rafId = window.requestAnimationFrame(() => applyShrinkToFit());
+    let fontsCancelled = false;
+    if (document.fonts && document.fonts.ready) {
+      document.fonts.ready.then(() => {
+        if (!fontsCancelled) applyShrinkToFit();
+      });
+    }
+
+    const container = printableRef.current;
+    const observer = typeof ResizeObserver !== 'undefined'
+      ? new ResizeObserver(() => applyShrinkToFit())
+      : null;
+    if (container && observer) {
+      observer.observe(container);
+    }
+
+    const handleBeforePrint = () => applyShrinkToFit();
+    window.addEventListener('beforeprint', handleBeforePrint);
+
+    return () => {
+      fontsCancelled = true;
+      window.cancelAnimationFrame(rafId);
+      observer?.disconnect();
+      window.removeEventListener('beforeprint', handleBeforePrint);
+    };
+  }, [
+    activePrintDoc,
+    selectedClubId,
+    selectedNomorEventId,
+    bukuAcaraSession,
+    bestSwimmerKUFilter,
+    bestSwimmerGenderFilter,
+    bestSwimmerTopLimit,
+    printTargetEventId,
+    printTargetClubId,
+    printTargetAgeGroup,
+    athletes,
+    events,
+    clubs,
+    incidents,
+    clubMedalTally,
+    bestSwimmers,
+    applyShrinkToFit,
+  ]);
+
   const handleTriggerPrint = () => {
+    applyShrinkToFit();
     window.print();
   };
 
@@ -555,8 +669,27 @@ export const PrintModal: React.FC = () => {
       id="print-modal-root"
       className="fixed inset-0 z-50 bg-slate-900/70 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4 overflow-y-auto print:static print:inset-auto print:z-auto print:bg-transparent print:p-0 print:m-0 print:overflow-visible print:block print:w-full print:backdrop-blur-none"
     >
-      {/* Inline Print Styles ensuring exact visual reproduction in print */}
+      {/* Inline Print & Shrink-to-Fit Styles ensuring exact visual reproduction on screen and in PDF */}
       <style>{`
+        .printable-content table {
+          table-layout: fixed !important;
+          width: 100% !important;
+          max-width: 100% !important;
+          border-collapse: collapse !important;
+        }
+        .printable-content table th:not([colspan]),
+        .printable-content table th[colspan="1"],
+        .printable-content table td:not([colspan]),
+        .printable-content table td[colspan="1"] {
+          white-space: nowrap !important;
+          word-break: normal !important;
+          overflow-wrap: normal !important;
+          overflow: hidden !important;
+        }
+        .printable-content table th > *,
+        .printable-content table td > * {
+          font-size: inherit !important;
+        }
         @media print {
           @page {
             size: A4 portrait;
@@ -632,21 +765,20 @@ export const PrintModal: React.FC = () => {
           }
           .printable-content th,
           .printable-content td {
-            overflow-wrap: break-word !important;
-            word-break: break-word !important;
+            overflow-wrap: normal !important;
+            word-break: normal !important;
           }
           .printable-content th {
             text-align: center !important;
           }
-          .print-best-swimmers-table td.print-nowrap-cell,
-          .print-best-swimmers-table th.print-nowrap-cell,
-          .print-entry-list-table td.print-nowrap-cell,
-          .print-entry-list-table th.print-nowrap-cell,
-          .print-start-list-table td.print-nowrap-cell,
-          .print-start-list-table th.print-nowrap-cell {
+          .printable-content table th:not([colspan]),
+          .printable-content table th[colspan="1"],
+          .printable-content table td:not([colspan]),
+          .printable-content table td[colspan="1"] {
             white-space: nowrap !important;
             overflow-wrap: normal !important;
             word-break: normal !important;
+            overflow: hidden !important;
           }
           .print-entry-list-table th,
           .print-nomor-list-table th,
@@ -1019,7 +1151,10 @@ export const PrintModal: React.FC = () => {
         )}
 
         {/* Printable Document Body */}
-        <div className="p-6 sm:p-10 overflow-y-auto printable-content font-sans text-slate-900 space-y-6 print:p-0 print:m-0 print:space-y-4 print:overflow-visible print:w-full">
+        <div
+          ref={printableRef}
+          className="p-6 sm:p-10 overflow-y-auto printable-content font-sans text-slate-900 space-y-6 print:p-0 print:m-0 print:space-y-4 print:overflow-visible print:w-full"
+        >
           
           {/* Official Letterhead (KOP SURAT RESMI) - Hidden for entry_list, nomor_list, start_list, and buku_acara as they have dedicated official headers */}
           {activePrintDoc !== 'entry_list' && activePrintDoc !== 'nomor_list' && activePrintDoc !== 'start_list' && activePrintDoc !== 'start_list_all' && activePrintDoc !== 'buku_acara' && (
@@ -1127,36 +1262,36 @@ export const PrintModal: React.FC = () => {
               <div className="overflow-x-auto w-full print:overflow-visible">
                 <table className="w-full border-collapse border border-black text-black text-[10.5px] leading-tight print-entry-list-table table-fixed">
                   <colgroup>
-                    <col style={{ width: '6%' }} />
-                    <col style={{ width: '26%' }} />
+                    <col style={{ width: '7%' }} />
+                    <col style={{ width: '24%' }} />
                     <col style={{ width: '5%' }} />
                     <col style={{ width: '4%' }} />
-                    <col style={{ width: '22%' }} />
-                    <col style={{ width: '5.5%' }} />
-                    <col style={{ width: '25.5%' }} />
+                    <col style={{ width: '20%' }} />
+                    <col style={{ width: '6.5%' }} />
+                    <col style={{ width: '27.5%' }} />
                     <col style={{ width: '6%' }} />
                   </colgroup>
                   <thead>
                     <tr className="bg-white border-b border-black">
-                      <th className="border border-black px-1 py-1 text-center font-bold text-red-600">
+                      <th className="border border-black px-1 py-1 text-center font-bold text-red-600 whitespace-nowrap">
                         No. Regist.
                       </th>
-                      <th className="border border-black px-1.5 py-1 text-center font-bold text-red-600 text-[8.5px] whitespace-nowrap print-nowrap-cell">
+                      <th className="border border-black px-1.5 py-1 text-center font-bold text-red-600 whitespace-nowrap">
                         Nama (Sesuai dengan akte kelahiran)
                       </th>
-                      <th className="border border-black px-1 py-1 text-center font-bold text-red-600 whitespace-nowrap print-nowrap-cell">
+                      <th className="border border-black px-1 py-1 text-center font-bold text-red-600 whitespace-nowrap">
                         PA/PI
                       </th>
-                      <th className="border border-black px-1 py-1 text-center font-bold text-red-600 whitespace-nowrap print-nowrap-cell">
+                      <th className="border border-black px-1 py-1 text-center font-bold text-red-600 whitespace-nowrap">
                         KU
                       </th>
-                      <th className="border border-black px-1.5 py-1 text-center font-bold text-red-600 whitespace-nowrap print-nowrap-cell">
+                      <th className="border border-black px-1.5 py-1 text-center font-bold text-red-600 whitespace-nowrap">
                         Club
                       </th>
-                      <th className="border border-black px-1 py-1 text-center font-bold text-red-600">
+                      <th className="border border-black px-1 py-1 text-center font-bold text-red-600 whitespace-nowrap">
                         NO. Acara
                       </th>
-                      <th className="border border-black px-1.5 py-1 text-center font-bold text-red-600">
+                      <th className="border border-black px-1.5 py-1 text-center font-bold text-red-600 whitespace-nowrap">
                         NO. Lomba
                       </th>
                       <th className="border border-black px-1 py-1 text-center font-bold text-red-600 whitespace-nowrap">
@@ -1169,24 +1304,6 @@ export const PrintModal: React.FC = () => {
                       const isFirstOfClub = selectedClubId === 'ALL' && (idx === 0 || row.clubId !== entryListRows[idx - 1]?.clubId);
                       const isLastOfClub = selectedClubId === 'ALL' && (idx === entryListRows.length - 1 || row.clubId !== entryListRows[idx + 1]?.clubId);
                       const clubStat = clubEntryStats.map.get(row.clubId);
-                      const nameLen = (row.athleteName || '').length;
-                      const clubLen = (row.clubName || '').length;
-                      const nameSizeClass =
-                        nameLen > 32
-                          ? 'text-[7.5px]'
-                          : nameLen > 24
-                          ? 'text-[8.5px]'
-                          : nameLen > 19
-                          ? 'text-[9.5px]'
-                          : 'text-[10.5px]';
-                      const clubSizeClass =
-                        clubLen > 28
-                          ? 'text-[7.5px]'
-                          : clubLen > 21
-                          ? 'text-[8.5px]'
-                          : clubLen > 16
-                          ? 'text-[9.5px]'
-                          : 'text-[10.5px]';
 
                       return (
                         <React.Fragment key={idx}>
@@ -1207,25 +1324,25 @@ export const PrintModal: React.FC = () => {
                           )}
 
                           <tr className="border-b border-black hover:bg-slate-50/50 print:hover:bg-transparent">
-                            <td className="border border-black px-1 py-1 text-center font-medium">
+                            <td className="border border-black px-1 py-1 text-center font-medium whitespace-nowrap">
                               {row.regNumber}
                             </td>
-                            <td className={`border border-black px-1.5 py-1 text-left font-medium whitespace-nowrap print-nowrap-cell ${nameSizeClass}`}>
+                            <td className="border border-black px-1.5 py-1 text-left font-medium whitespace-nowrap">
                               {row.athleteName}
                             </td>
-                            <td className="border border-black px-1 py-1 text-center font-medium whitespace-nowrap print-nowrap-cell">
+                            <td className="border border-black px-1 py-1 text-center font-medium whitespace-nowrap">
                               {row.gender === 'MALE' ? 'PA' : 'PI'}
                             </td>
-                            <td className="border border-black px-1 py-1 text-center font-medium whitespace-nowrap print-nowrap-cell">
+                            <td className="border border-black px-1 py-1 text-center font-medium whitespace-nowrap">
                               {row.ku}
                             </td>
-                            <td className={`border border-black px-1.5 py-1 text-left font-medium whitespace-nowrap print-nowrap-cell ${clubSizeClass}`}>
+                            <td className="border border-black px-1.5 py-1 text-left font-medium whitespace-nowrap">
                               {row.clubName}
                             </td>
-                            <td className="border border-black px-1 py-1 text-center font-medium">
+                            <td className="border border-black px-1 py-1 text-center font-medium whitespace-nowrap">
                               {row.noAcara}
                             </td>
-                            <td className="border border-black px-1.5 py-1 text-left font-medium break-words">
+                            <td className="border border-black px-1.5 py-1 text-left font-medium whitespace-nowrap">
                               {row.noLomba}
                             </td>
                             <td className="border border-black px-1 py-1 text-center font-medium font-mono whitespace-nowrap">
