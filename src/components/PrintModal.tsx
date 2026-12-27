@@ -271,8 +271,9 @@ export const PrintModal: React.FC = () => {
     // Exact usable width of A4 Portrait (21cm - 1.5cm left - 1cm right = 18.5cm @ 96dpi)
     const A4_PORTRAIT_INNER_PX = 699;
     const MIN_FONT_PX = 5.5;
-    const SANS_FAMILY = "'Plus Jakarta Sans', system-ui, -apple-system, sans-serif";
-    const MONO_FAMILY = "'JetBrains Mono', ui-monospace, monospace";
+    const ARIAL_FAMILY = "'Arial', 'Helvetica Neue', Helvetica, sans-serif";
+    const ARIAL_BLACK_FAMILY = "'Arial Black', 'Arial', sans-serif";
+    const ARIAL_NARROW_FAMILY = "'Arial Narrow', 'Liberation Sans Narrow', 'Arial', sans-serif";
     const tables = container.querySelectorAll<HTMLTableElement>('table');
     if (tables.length === 0) return;
 
@@ -356,16 +357,22 @@ export const PrintModal: React.FC = () => {
           const targetWidth = getColWidthPx(startCol) - padX - 2;
           if (targetWidth <= 6) continue;
 
-          const isMono = cls.includes('font-mono');
+          const isBlack = cls.includes('font-black');
           const isBold =
             isHeaderRow ||
             cls.includes('font-bold') ||
             cls.includes('font-extrabold') ||
-            cls.includes('font-black');
+            isBlack;
           const isMedium = !isBold && (cls.includes('font-semibold') || cls.includes('font-medium'));
-          const weight = isBold ? '700' : isMedium ? '600' : '400';
-          const family = isMono ? MONO_FAMILY : SANS_FAMILY;
-          const font = `${weight} ${basePx}px ${family}`;
+          const weight = isBlack ? '900' : isBold ? '700' : isMedium ? '600' : '400';
+          const isNarrow = isCompactTable || cls.includes('font-arial-narrow');
+          const family = isBlack
+            ? ARIAL_BLACK_FAMILY
+            : isNarrow
+              ? ARIAL_NARROW_FAMILY
+              : ARIAL_FAMILY;
+          const stylePrefix = cls.includes('italic') ? 'italic ' : '';
+          const font = `${stylePrefix}${weight} ${basePx}px ${family}`;
 
           const measuredText = cls.includes('uppercase') ? rawText.toUpperCase() : rawText;
           const textWidth = measure(measuredText, font);
@@ -737,6 +744,23 @@ export const PrintModal: React.FC = () => {
     >
       {/* Inline Print & Shrink-to-Fit Styles ensuring exact visual reproduction on screen and in PDF */}
       <style>{`
+        .printable-content,
+        .printable-content * {
+          font-family: 'Arial', 'Helvetica Neue', Helvetica, sans-serif;
+        }
+        .printable-content .font-black {
+          font-family: 'Arial Black', 'Arial', sans-serif !important;
+          font-weight: 900;
+        }
+        .printable-content .font-arial-narrow,
+        .printable-content .print-entry-list-table th,
+        .printable-content .print-entry-list-table td,
+        .printable-content .print-nomor-list-table th,
+        .printable-content .print-nomor-list-table td,
+        .printable-content .print-start-list-table th,
+        .printable-content .print-start-list-table td {
+          font-family: 'Arial Narrow', 'Liberation Sans Narrow', 'Arial', sans-serif !important;
+        }
         .printable-content table {
           table-layout: fixed !important;
           width: 100% !important;
@@ -2198,7 +2222,7 @@ export const PrintModal: React.FC = () => {
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-6">
                 <div>
                   <span className="text-[10px] uppercase font-bold text-slate-500 block">Technical Delegate</span>
-                  <div className="h-16 flex items-center justify-center font-serif italic text-slate-800 text-sm">
+                  <div className="h-16 flex items-center justify-center italic text-slate-800 text-sm">
                     {officialMinutes.signedTD ? getSignerName(championship.technicalDelegate) : '(tanda tangan)'}
                   </div>
                   <div className="font-bold text-slate-900 underline">{championship.technicalDelegate.split('(')[0]}</div>
@@ -2207,7 +2231,7 @@ export const PrintModal: React.FC = () => {
 
                 <div>
                   <span className="text-[10px] uppercase font-bold text-slate-500 block">Wasit Utama (Referee)</span>
-                  <div className="h-16 flex items-center justify-center font-serif italic text-slate-800 text-sm">
+                  <div className="h-16 flex items-center justify-center italic text-slate-800 text-sm">
                     {officialMinutes.signedReferee ? getSignerName(championship.referee) : '(tanda tangan)'}
                   </div>
                   <div className="font-bold text-slate-900 underline">{championship.referee.split('(')[0]}</div>
@@ -2216,7 +2240,7 @@ export const PrintModal: React.FC = () => {
 
                 <div>
                   <span className="text-[10px] uppercase font-bold text-slate-500 block">Ketua Juri Kedatangan</span>
-                  <div className="h-16 flex items-center justify-center font-serif italic text-slate-800 text-sm">
+                  <div className="h-16 flex items-center justify-center italic text-slate-800 text-sm">
                     {officialMinutes.signedChiefJudge ? getSignerName(championship.chiefJudge) : '(tanda tangan)'}
                   </div>
                   <div className="font-bold text-slate-900 underline">{championship.chiefJudge}</div>
@@ -2225,7 +2249,7 @@ export const PrintModal: React.FC = () => {
 
                 <div>
                   <span className="text-[10px] uppercase font-bold text-slate-500 block">Ketua Pencatat Waktu</span>
-                  <div className="h-16 flex items-center justify-center font-serif italic text-slate-800 text-sm">
+                  <div className="h-16 flex items-center justify-center italic text-slate-800 text-sm">
                     {officialMinutes.signedRecorder ? getSignerName(championship.chiefRecorder) : '(tanda tangan)'}
                   </div>
                   <div className="font-bold text-slate-900 underline">{championship.chiefRecorder}</div>

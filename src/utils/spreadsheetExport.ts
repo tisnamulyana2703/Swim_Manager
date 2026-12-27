@@ -1078,11 +1078,11 @@ function doGet(e) {
   // HALAMAN STATUS DEFAULT (JIKA DIBUKA DI TAB BROWSER)
   var html = '<!DOCTYPE html>' +
     '<html><head><meta charset="utf-8"><title>SwimRace Google Apps Script Web App</title>' +
-    '<style>body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;padding:40px;background:#f8fafc;color:#0f172a;line-height:1.6;}' +
+    '<style>body{font-family:Arial,sans-serif;padding:40px;background:#f8fafc;color:#0f172a;line-height:1.6;}' +
     '.card{max-width:640px;margin:0 auto;background:#fff;border-radius:12px;padding:32px;box-shadow:0 4px 6px -1px rgba(0,0,0,0.1);border:1px solid #e2e8f0;}' +
     'h1{color:#0284c7;margin-top:0;font-size:22px;display:flex;align-items:center;gap:10px;}' +
     '.badge{display:inline-block;padding:4px 10px;border-radius:9999px;font-size:12px;font-weight:700;background:#dcfce7;color:#166534;}' +
-    'code{background:#f1f5f9;padding:2px 6px;border-radius:4px;font-family:monospace;font-size:13px;}' +
+    'code{background:#f1f5f9;padding:2px 6px;border-radius:4px;font-family:Arial,sans-serif;font-weight:700;font-size:13px;}' +
     '</style></head><body>' +
     '<div class="card">' +
     '<h1>🏊 SwimRace Manager - Sinkronisasi 2 Arah</h1>' +

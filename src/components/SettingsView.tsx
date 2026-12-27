@@ -2222,7 +2222,7 @@ export const SettingsView: React.FC = () => {
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-center text-xs">
           <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg">
             <span className="text-[10px] font-bold text-slate-500 uppercase block">Technical Delegate</span>
-            <div className="h-10 flex items-center justify-center font-serif italic text-sky-900 text-sm">
+            <div className="h-10 flex items-center justify-center italic text-sky-900 text-sm">
               {formData.technicalDelegate ? formData.technicalDelegate.split(' ')[0] : 'Nama TD'}
             </div>
             <span className="font-bold text-slate-900 block truncate text-[11px]">
@@ -2233,7 +2233,7 @@ export const SettingsView: React.FC = () => {
 
           <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg">
             <span className="text-[10px] font-bold text-slate-500 uppercase block">Wasit Utama (Referee)</span>
-            <div className="h-10 flex items-center justify-center font-serif italic text-sky-900 text-sm">
+            <div className="h-10 flex items-center justify-center italic text-sky-900 text-sm">
               {formData.referee ? formData.referee.split(' ')[0] : 'Nama Refri'}
             </div>
             <span className="font-bold text-slate-900 block truncate text-[11px]">
@@ -2244,7 +2244,7 @@ export const SettingsView: React.FC = () => {
 
           <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg">
             <span className="text-[10px] font-bold text-slate-500 uppercase block">Ketua Juri Kedatangan</span>
-            <div className="h-10 flex items-center justify-center font-serif italic text-sky-900 text-sm">
+            <div className="h-10 flex items-center justify-center italic text-sky-900 text-sm">
               {formData.chiefJudge ? formData.chiefJudge.split(' ')[0] : 'Nama Juri'}
             </div>
             <span className="font-bold text-slate-900 block truncate text-[11px]">
@@ -2255,7 +2255,7 @@ export const SettingsView: React.FC = () => {
 
           <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg">
             <span className="text-[10px] font-bold text-slate-500 uppercase block">Ketua Pencatat Waktu</span>
-            <div className="h-10 flex items-center justify-center font-serif italic text-sky-900 text-sm">
+            <div className="h-10 flex items-center justify-center italic text-sky-900 text-sm">
               {formData.chiefRecorder ? formData.chiefRecorder.split(' ')[0] : 'Nama Rekorder'}
             </div>
             <span className="font-bold text-slate-900 block truncate text-[11px]">

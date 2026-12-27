@@ -1,12 +1,37 @@
 @import "tailwindcss";
 
+@theme {
+  --font-sans: 'Arial', 'Helvetica Neue', Helvetica, sans-serif;
+  --font-mono: 'Arial', 'Helvetica Neue', Helvetica, sans-serif;
+  --font-serif: 'Arial', 'Helvetica Neue', Helvetica, sans-serif;
+}
+
 @layer base {
-  body {
-    font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+  html,
+  body,
+  button,
+  input,
+  select,
+  textarea {
+    font-family: 'Arial', 'Helvetica Neue', Helvetica, sans-serif;
   }
-  
+
   .font-mono {
-    font-family: 'JetBrains Mono', monospace;
+    font-family: 'Arial', 'Helvetica Neue', Helvetica, sans-serif;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .font-serif {
+    font-family: 'Arial', 'Helvetica Neue', Helvetica, sans-serif;
+  }
+
+  .font-black {
+    font-family: 'Arial Black', 'Arial', 'Helvetica Neue', Helvetica, sans-serif;
+    font-weight: 900;
+  }
+
+  .font-arial-narrow {
+    font-family: 'Arial Narrow', 'Liberation Sans Narrow', 'Arial', sans-serif;
   }
 }
 
