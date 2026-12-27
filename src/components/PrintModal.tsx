@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useMemo, useEffect, useLayoutEffect, useRef, useCallback } from 'react';
+import React, { useState, useMemo, useEffect, useRef, useCallback } from 'react';
 import { useSwimData } from '../context/SwimDataContext';
 import { 
   STROKE_LABELS, 
@@ -264,92 +264,158 @@ export const PrintModal: React.FC = () => {
     const container = printableRef.current;
     if (!container) return;
 
+    const canvas = document.createElement('canvas');
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
     // Exact usable width of A4 Portrait (21cm - 1.5cm left - 1cm right = 18.5cm @ 96dpi)
     const A4_PORTRAIT_INNER_PX = 699;
-    const MIN_FONT_PX = 5;
-    const range = document.createRange();
-
+    const MIN_FONT_PX = 5.5;
+    const SANS_FAMILY = "'Plus Jakarta Sans', system-ui, -apple-system, sans-serif";
+    const MONO_FAMILY = "'JetBrains Mono', ui-monospace, monospace";
     const tables = container.querySelectorAll<HTMLTableElement>('table');
+    if (tables.length === 0) return;
+
+    // Single layout read
+    const baseTableWidth = Math.min(container.clientWidth || A4_PORTRAIT_INNER_PX, A4_PORTRAIT_INNER_PX);
+
+    // Pure CPU text measurement (zero forced reflows!)
+    const updates: Array<{ cell: HTMLTableCellElement; fontSize: string }> = [];
+    const widthCache = new Map<string, number>();
+
+    const measure = (text: string, font: string): number => {
+      const key = `${font}|${text}`;
+      const cached = widthCache.get(key);
+      if (cached !== undefined) return cached;
+      if (ctx.font !== font) ctx.font = font;
+      const w = ctx.measureText(text).width;
+      widthCache.set(key, w);
+      return w;
+    };
+
     tables.forEach((table) => {
-      const tableRect = table.getBoundingClientRect();
-      if (tableRect.width <= 0) return;
+      const headerRow = table.querySelector('thead tr');
+      if (!headerRow) return;
 
-      const cells = table.querySelectorAll<HTMLTableCellElement>('th, td');
-      cells.forEach((cell) => {
-        if (cell.colSpan > 1) return;
+      const cols = table.querySelectorAll<HTMLTableColElement>('colgroup col');
+      const colWidthsPct: number[] = [];
 
-        // Remember original font size once so repeated passes never compound shrinkage
-        let baseFontSize = parseFloat(cell.dataset.baseFontSize || '');
-        if (!baseFontSize || Number.isNaN(baseFontSize)) {
-          const prevInline = cell.style.fontSize;
-          cell.style.fontSize = '';
-          const computedBase = parseFloat(window.getComputedStyle(cell).fontSize) || 10.5;
-          cell.dataset.baseFontSize = String(computedBase);
-          baseFontSize = computedBase;
-          cell.style.fontSize = prevInline;
-        }
-
-        cell.style.whiteSpace = 'nowrap';
-        cell.style.fontSize = `${baseFontSize}px`;
-
-        const cellRect = cell.getBoundingClientRect();
-        if (cellRect.width <= 0) return;
-
-        const cs = window.getComputedStyle(cell);
-        const padX = Math.max(
-          (parseFloat(cs.paddingLeft) || 0) + (parseFloat(cs.paddingRight) || 0),
-          4
-        );
-        const screenInnerWidth = cellRect.width - padX - 2;
-        const a4InnerWidth = (cellRect.width / tableRect.width) * A4_PORTRAIT_INNER_PX - padX - 2;
-        const targetWidth = Math.min(screenInnerWidth, a4InnerWidth);
-        if (targetWidth <= 6) return;
-
-        range.selectNodeContents(cell);
-        let measuredWidth = range.getBoundingClientRect().width;
-
-        if (measuredWidth > targetWidth) {
-          let nextSize = Math.max(MIN_FONT_PX, baseFontSize * (targetWidth / measuredWidth) * 0.96);
-          cell.style.fontSize = `${nextSize.toFixed(2)}px`;
-
-          range.selectNodeContents(cell);
-          measuredWidth = range.getBoundingClientRect().width;
-          if (measuredWidth > targetWidth && nextSize > MIN_FONT_PX) {
-            nextSize = Math.max(MIN_FONT_PX, nextSize * (targetWidth / measuredWidth) * 0.95);
-            cell.style.fontSize = `${nextSize.toFixed(2)}px`;
+      if (cols.length > 0) {
+        let sum = 0;
+        cols.forEach((col) => {
+          const match = (col.style.width || '').match(/([\d.]+)%/);
+          const pct = match ? parseFloat(match[1]) : 0;
+          colWidthsPct.push(pct);
+          sum += pct;
+        });
+        if (sum > 0 && Math.abs(sum - 100) > 0.5) {
+          for (let i = 0; i < colWidthsPct.length; i++) {
+            colWidthsPct[i] = (colWidthsPct[i] / sum) * 100;
           }
         }
-      });
+      }
+
+      const fallbackColCount = headerRow.children.length || 1;
+      const getColWidthPx = (colIndex: number): number => {
+        const pct = colWidthsPct[colIndex] && colWidthsPct[colIndex] > 0
+          ? colWidthsPct[colIndex]
+          : 100 / fallbackColCount;
+        return (pct / 100) * baseTableWidth;
+      };
+
+      const isCompactTable =
+        table.classList.contains('print-entry-list-table') ||
+        table.classList.contains('print-nomor-list-table') ||
+        table.classList.contains('print-start-list-table');
+
+      const rows = table.rows;
+      for (let r = 0; r < rows.length; r++) {
+        const row = rows[r];
+        const isHeaderRow = row.parentElement?.tagName === 'THEAD';
+        let colCursor = 0;
+        const cells = row.cells;
+
+        for (let c = 0; c < cells.length; c++) {
+          const cell = cells[c];
+          const span = cell.colSpan || 1;
+          const startCol = colCursor;
+          colCursor += span;
+          if (span > 1) continue;
+
+          const rawText = (cell.textContent || '').trim();
+          if (!rawText || rawText.length <= 2) {
+            if (cell.style.fontSize) updates.push({ cell, fontSize: '' });
+            continue;
+          }
+
+          const cls = cell.className || '';
+          const basePx = isHeaderRow
+            ? (isCompactTable ? 9.5 : 10.5)
+            : (isCompactTable ? 9.5 : 11);
+          const padX = isCompactTable ? 6 : 12;
+          const targetWidth = getColWidthPx(startCol) - padX - 2;
+          if (targetWidth <= 6) continue;
+
+          const isMono = cls.includes('font-mono');
+          const isBold =
+            isHeaderRow ||
+            cls.includes('font-bold') ||
+            cls.includes('font-extrabold') ||
+            cls.includes('font-black');
+          const isMedium = !isBold && (cls.includes('font-semibold') || cls.includes('font-medium'));
+          const weight = isBold ? '700' : isMedium ? '600' : '400';
+          const family = isMono ? MONO_FAMILY : SANS_FAMILY;
+          const font = `${weight} ${basePx}px ${family}`;
+
+          const measuredText = cls.includes('uppercase') ? rawText.toUpperCase() : rawText;
+          const textWidth = measure(measuredText, font);
+
+          let nextFontSize = '';
+          if (textWidth > targetWidth) {
+            const shrunk = Math.max(MIN_FONT_PX, basePx * (targetWidth / textWidth) * 0.94);
+            nextFontSize = `${shrunk.toFixed(2)}px`;
+          }
+
+          if (cell.style.fontSize !== nextFontSize) {
+            updates.push({ cell, fontSize: nextFontSize });
+          }
+        }
+      }
     });
+
+    // Single write-only DOM batch
+    for (let i = 0; i < updates.length; i++) {
+      updates[i].cell.style.fontSize = updates[i].fontSize;
+    }
   }, []);
 
-  useLayoutEffect(() => {
+  useEffect(() => {
     if (!activePrintDoc) return;
-    applyShrinkToFit();
 
     const rafId = window.requestAnimationFrame(() => applyShrinkToFit());
+    let resizeTimer: number | undefined;
     let fontsCancelled = false;
+
     if (document.fonts && document.fonts.ready) {
       document.fonts.ready.then(() => {
         if (!fontsCancelled) applyShrinkToFit();
       });
     }
 
-    const container = printableRef.current;
-    const observer = typeof ResizeObserver !== 'undefined'
-      ? new ResizeObserver(() => applyShrinkToFit())
-      : null;
-    if (container && observer) {
-      observer.observe(container);
-    }
-
+    const handleResize = () => {
+      window.clearTimeout(resizeTimer);
+      resizeTimer = window.setTimeout(() => applyShrinkToFit(), 150);
+    };
     const handleBeforePrint = () => applyShrinkToFit();
+
+    window.addEventListener('resize', handleResize);
     window.addEventListener('beforeprint', handleBeforePrint);
 
     return () => {
       fontsCancelled = true;
       window.cancelAnimationFrame(rafId);
-      observer?.disconnect();
+      window.clearTimeout(resizeTimer);
+      window.removeEventListener('resize', handleResize);
       window.removeEventListener('beforeprint', handleBeforePrint);
     };
   }, [

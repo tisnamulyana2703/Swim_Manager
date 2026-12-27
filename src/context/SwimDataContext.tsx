@@ -117,6 +117,7 @@ interface SwimDataContextType {
 
   // Club & Athlete Operations
   addClub: (club: Omit<Club, 'id'>) => void;
+  updateClub: (id: string, updates: Partial<Omit<Club, 'id'>>) => void;
   deleteClub: (id: string) => void;
   addAthlete: (athleteData: {
     nik?: string;
@@ -594,6 +595,20 @@ export const SwimDataProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     setClubs(prev => [...prev, newClub]);
     setDoc(doc(db, 'clubs', newClub.id), cleanForFirestore(newClub))
       .catch(err => console.warn('Firestore addClub:', err));
+  };
+
+  const updateClub = (id: string, updates: Partial<Omit<Club, 'id'>>) => {
+    setClubs(prev => prev.map(club => {
+      if (club.id !== id) return club;
+      const updated: Club = {
+        ...club,
+        ...updates,
+        id: club.id,
+      };
+      setDoc(doc(db, 'clubs', id), cleanForFirestore(updated))
+        .catch(err => console.warn('Firestore updateClub:', err));
+      return updated;
+    }));
   };
 
   const deleteClub = (id: string) => {
@@ -1425,6 +1440,7 @@ export const SwimDataProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         incidents,
         officialMinutes,
         addClub,
+        updateClub,
         deleteClub,
         addAthlete,
         updateAthlete,

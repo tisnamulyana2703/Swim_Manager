@@ -5,7 +5,7 @@
 
 import React, { useState, useMemo } from 'react';
 import { useSwimData } from '../context/SwimDataContext';
-import { Athlete, AgeGroupCode } from '../types/swim';
+import { Athlete, Club, AgeGroupCode } from '../types/swim';
 import { calculateAge, determineAgeGroup, parseTimeToMs, generateRegisterNumber, formatAgeGroupLabel, formatDateToDDMMYYYY, getCategoryLetter } from '../utils/timeUtils';
 import { 
   Plus, 
@@ -33,6 +33,7 @@ export const AthletesView: React.FC = () => {
     deleteAthlete,
     deleteAllAthletes,
     addClub,
+    updateClub,
     deleteClub,
     customAgeGroups,
     getEventAgeGroupsLabel
@@ -60,6 +61,7 @@ export const AthletesView: React.FC = () => {
 
   // Modal Club
   const [showClubModal, setShowClubModal] = useState(false);
+  const [editingClubId, setEditingClubId] = useState<string | null>(null);
   const [clubCode, setClubCode] = useState('');
   const [clubName, setClubName] = useState('');
   const [clubCity, setClubCity] = useState('');
@@ -168,18 +170,53 @@ export const AthletesView: React.FC = () => {
     setShowAthleteModal(false);
   };
 
+  const handleOpenAddClub = () => {
+    setEditingClubId(null);
+    setClubCode('');
+    setClubName('');
+    setClubCity('');
+    setClubProvince('');
+    setClubCoach('');
+    setClubPhone('');
+    setShowClubModal(true);
+  };
+
+  const handleOpenEditClub = (club: Club) => {
+    setEditingClubId(club.id);
+    setClubCode(club.code || '');
+    setClubName(club.name || '');
+    setClubCity(club.city || '');
+    setClubProvince(club.province || '');
+    setClubCoach(club.coach && club.coach !== '-' ? club.coach : '');
+    setClubPhone(club.contactNumber && club.contactNumber !== '-' ? club.contactNumber : '');
+    setShowClubModal(true);
+  };
+
+  const handleCloseClubModal = () => {
+    setShowClubModal(false);
+    setEditingClubId(null);
+  };
+
   const handleSaveClub = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!clubCode.trim() || !clubName.trim()) return;
+    const cleanCode = clubCode.trim().toUpperCase().slice(0, 30);
+    const cleanName = clubName.trim().slice(0, 150);
+    if (!cleanCode || !cleanName) return;
 
-    addClub({
-      code: clubCode.toUpperCase(),
-      name: clubName,
-      city: clubCity || 'Jakarta',
-      province: clubProvince || 'DKI Jakarta',
-      coach: clubCoach || '-',
-      contactNumber: clubPhone || '-',
-    });
+    const payload = {
+      code: cleanCode,
+      name: cleanName,
+      city: (clubCity.trim() || 'Jakarta').slice(0, 100),
+      province: (clubProvince.trim() || 'DKI Jakarta').slice(0, 100),
+      coach: (clubCoach.trim() || '-').slice(0, 100),
+      contactNumber: (clubPhone.trim() || '-').slice(0, 50),
+    };
+
+    if (editingClubId) {
+      updateClub(editingClubId, payload);
+    } else {
+      addClub(payload);
+    }
 
     setClubCode('');
     setClubName('');
@@ -187,6 +224,7 @@ export const AthletesView: React.FC = () => {
     setClubProvince('');
     setClubCoach('');
     setClubPhone('');
+    setEditingClubId(null);
     setShowClubModal(false);
   };
 
@@ -278,7 +316,7 @@ export const AthletesView: React.FC = () => {
               </button>
               <button
                 type="button"
-                onClick={() => setShowClubModal(true)}
+                onClick={handleOpenAddClub}
                 className="flex items-center gap-1.5 px-3 py-1.5 bg-sky-600 hover:bg-sky-700 text-white text-xs font-semibold rounded-lg shadow-xs transition-colors cursor-pointer"
               >
                 <Building2 className="w-3.5 h-3.5" />
@@ -474,17 +512,28 @@ export const AthletesView: React.FC = () => {
                       <td className="py-3 px-4 font-mono text-slate-500">{club.contactNumber}</td>
                       <td className="py-3 px-4 font-mono tabular-nums text-slate-900 font-bold">{athleteCount}</td>
                       <td className="py-3 px-4 text-right">
-                        <button
-                          onClick={() => {
-                            if (confirm(`Hapus klub ${club.name}? Data atlet terkait mungkin perlu diperbarui.`)) {
-                              deleteClub(club.id);
-                            }
-                          }}
-                          className="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-md transition-colors"
-                          title="Hapus Klub"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
+                        <div className="flex items-center justify-end gap-1">
+                          <button
+                            type="button"
+                            onClick={() => handleOpenEditClub(club)}
+                            className="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-md transition-colors cursor-pointer"
+                            title="Edit Klub / Kontingen"
+                          >
+                            <Edit2 className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (confirm(`Hapus klub ${club.name}? Data atlet terkait mungkin perlu diperbarui.`)) {
+                                deleteClub(club.id);
+                              }
+                            }}
+                            className="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-md transition-colors cursor-pointer"
+                            title="Hapus Klub"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   );
@@ -673,15 +722,18 @@ export const AthletesView: React.FC = () => {
         </div>
       )}
 
-      {/* Modal: Add Club */}
+      {/* Modal: Add/Edit Club */}
       {showClubModal && (
         <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl max-w-md w-full shadow-2xl border border-slate-200 overflow-hidden">
             <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between bg-slate-50">
-              <h3 className="text-base font-bold text-slate-900">Tambah Perkumpulan / Klub Baru</h3>
+              <h3 className="text-base font-bold text-slate-900">
+                {editingClubId ? 'Edit Data Klub / Kontingen' : 'Tambah Perkumpulan / Klub Baru'}
+              </h3>
               <button 
-                onClick={() => setShowClubModal(false)}
-                className="text-slate-400 hover:text-slate-600"
+                type="button"
+                onClick={handleCloseClubModal}
+                className="text-slate-400 hover:text-slate-600 cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -695,6 +747,7 @@ export const AthletesView: React.FC = () => {
                 <input
                   type="text"
                   required
+                  maxLength={30}
                   value={clubCode}
                   onChange={e => setClubCode(e.target.value)}
                   placeholder="Contoh: MILL-JKT, JAQ, PETRO"
@@ -709,6 +762,7 @@ export const AthletesView: React.FC = () => {
                 <input
                   type="text"
                   required
+                  maxLength={150}
                   value={clubName}
                   onChange={e => setClubName(e.target.value)}
                   placeholder="Contoh: Millennium Aquatic Jakarta"
@@ -721,6 +775,7 @@ export const AthletesView: React.FC = () => {
                   <label className="block text-xs font-semibold text-slate-700 mb-1">Kota / Kabupaten</label>
                   <input
                     type="text"
+                    maxLength={100}
                     value={clubCity}
                     onChange={e => setClubCity(e.target.value)}
                     placeholder="Jakarta Selatan"
@@ -731,6 +786,7 @@ export const AthletesView: React.FC = () => {
                   <label className="block text-xs font-semibold text-slate-700 mb-1">Provinsi</label>
                   <input
                     type="text"
+                    maxLength={100}
                     value={clubProvince}
                     onChange={e => setClubProvince(e.target.value)}
                     placeholder="DKI Jakarta"
@@ -744,6 +800,7 @@ export const AthletesView: React.FC = () => {
                   <label className="block text-xs font-semibold text-slate-700 mb-1">Pelatih Kepala</label>
                   <input
                     type="text"
+                    maxLength={100}
                     value={clubCoach}
                     onChange={e => setClubCoach(e.target.value)}
                     placeholder="Nama Pelatih"
@@ -754,6 +811,7 @@ export const AthletesView: React.FC = () => {
                   <label className="block text-xs font-semibold text-slate-700 mb-1">Nomor Kontak</label>
                   <input
                     type="text"
+                    maxLength={50}
                     value={clubPhone}
                     onChange={e => setClubPhone(e.target.value)}
                     placeholder="0812-xxxx-xxxx"
@@ -765,16 +823,16 @@ export const AthletesView: React.FC = () => {
               <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
                 <button
                   type="button"
-                  onClick={() => setShowClubModal(false)}
-                  className="px-4 py-2 text-xs font-medium text-slate-700 hover:bg-slate-100 rounded-lg"
+                  onClick={handleCloseClubModal}
+                  className="px-4 py-2 text-xs font-medium text-slate-700 hover:bg-slate-100 rounded-lg cursor-pointer"
                 >
                   Batal
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 text-xs font-semibold text-white bg-sky-600 hover:bg-sky-700 rounded-lg shadow-xs"
+                  className="px-4 py-2 text-xs font-semibold text-white bg-sky-600 hover:bg-sky-700 rounded-lg shadow-xs cursor-pointer"
                 >
-                  Simpan Klub
+                  {editingClubId ? 'Simpan Perubahan' : 'Simpan Klub'}
                 </button>
               </div>
             </form>
