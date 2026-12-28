@@ -204,6 +204,7 @@ export interface ChampionshipInfo {
   referee: string;
   chiefJudge: string;
   chiefRecorder: string;
+  eventChairman?: string;
   starter?: string;
   chiefTimekeeper?: string;
   strokeJudge?: string;

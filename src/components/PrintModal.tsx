@@ -27,6 +27,7 @@ export const PrintModal: React.FC = () => {
     printTargetClubId,
     printTargetAgeGroup,
     championship, 
+    updateChampionship,
     events, 
     athletes, 
     clubs, 
@@ -53,6 +54,10 @@ export const PrintModal: React.FC = () => {
   const [contactPhone, setContactPhone] = useState<string>('');
   const [showEditContact, setShowEditContact] = useState<boolean>(false);
   const [bukuAcaraSession, setBukuAcaraSession] = useState<string>('ALL');
+  const [handoverEventFilter, setHandoverEventFilter] = useState<string>('ALL');
+  const [handoverOrientation, setHandoverOrientation] = useState<'landscape' | 'portrait'>('landscape');
+  const [showEditChairman, setShowEditChairman] = useState<boolean>(false);
+  const [chairmanDraft, setChairmanDraft] = useState<string>('');
   const printableRef = useRef<HTMLDivElement | null>(null);
 
   const clubMap = useMemo(() => new Map(clubs.map(c => [c.id, c])), [clubs]);
@@ -241,8 +246,12 @@ export const PrintModal: React.FC = () => {
       setBestSwimmerKUFilter(printTargetAgeGroup || 'ALL');
       setBestSwimmerGenderFilter('ALL');
       setBestSwimmerTopLimit('ALL');
+    } else if (activePrintDoc === 'certificate_handover') {
+      setHandoverEventFilter(printTargetEventId || 'ALL');
+      setChairmanDraft(championship.eventChairman || '');
+      setShowEditChairman(false);
     }
-  }, [activePrintDoc, printTargetEventId, printTargetClubId, printTargetAgeGroup, clubs]);
+  }, [activePrintDoc, printTargetEventId, printTargetClubId, printTargetAgeGroup, clubs, championship.eventChairman]);
 
   // Close multi-select club picker when clicking outside
   useEffect(() => {
@@ -342,8 +351,14 @@ export const PrintModal: React.FC = () => {
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    // Exact usable width of A4 Portrait (21cm - 1.5cm left - 1cm right = 18.5cm @ 96dpi)
-    const A4_PORTRAIT_INNER_PX = 699;
+    // Exact usable width:
+    // - A4 Portrait: 21cm - 1.5cm - 1cm = 18.5cm @ 96dpi = 699px
+    // - A5 Landscape (1.5cm margins): 21cm - 3cm = 18cm @ 96dpi = 680px
+    // - A5 Portrait (1.5cm margins): 14.8cm - 3cm = 11.8cm @ 96dpi = 446px
+    const TARGET_INNER_PX =
+      activePrintDoc === 'certificate_handover'
+        ? (handoverOrientation === 'landscape' ? 680 : 446)
+        : 699;
     const MIN_FONT_PX = 5.5;
     const ARIAL_FAMILY = "'Arial', 'Helvetica Neue', Helvetica, sans-serif";
     const ARIAL_BLACK_FAMILY = "'Arial Black', 'Arial', sans-serif";
@@ -352,7 +367,7 @@ export const PrintModal: React.FC = () => {
     if (tables.length === 0) return;
 
     // Single layout read
-    const baseTableWidth = Math.min(container.clientWidth || A4_PORTRAIT_INNER_PX, A4_PORTRAIT_INNER_PX);
+    const baseTableWidth = Math.min(container.clientWidth || TARGET_INNER_PX, TARGET_INNER_PX);
 
     // Pure CPU text measurement (zero forced reflows!)
     const updates: Array<{ cell: HTMLTableCellElement; fontSize: string }> = [];
@@ -401,7 +416,8 @@ export const PrintModal: React.FC = () => {
       const isCompactTable =
         table.classList.contains('print-entry-list-table') ||
         table.classList.contains('print-nomor-list-table') ||
-        table.classList.contains('print-start-list-table');
+        table.classList.contains('print-start-list-table') ||
+        table.classList.contains('print-handover-table');
 
       const rows = table.rows;
       for (let r = 0; r < rows.length; r++) {
@@ -468,7 +484,7 @@ export const PrintModal: React.FC = () => {
     for (let i = 0; i < updates.length; i++) {
       updates[i].cell.style.fontSize = updates[i].fontSize;
     }
-  }, []);
+  }, [activePrintDoc, handoverOrientation]);
 
   useEffect(() => {
     if (!activePrintDoc) return;
@@ -507,6 +523,8 @@ export const PrintModal: React.FC = () => {
     bestSwimmerKUFilter,
     bestSwimmerGenderFilter,
     bestSwimmerTopLimit,
+    handoverEventFilter,
+    handoverOrientation,
     printTargetEventId,
     printTargetClubId,
     printTargetAgeGroup,
@@ -854,10 +872,23 @@ export const PrintModal: React.FC = () => {
         .printable-content table td > * {
           font-size: inherit !important;
         }
+        .printable-content .print-handover-table th,
+        .printable-content .print-handover-table td {
+          font-family: 'Arial', 'Helvetica Neue', Helvetica, sans-serif;
+        }
         @media print {
           @page {
-            size: A4 portrait;
-            margin: 1.5cm 1cm 1cm 1.5cm;
+            size: ${activePrintDoc === 'certificate_handover' ? `A5 ${handoverOrientation}` : 'A4 portrait'};
+            margin: ${activePrintDoc === 'certificate_handover' ? '1.5cm' : '1.5cm 1cm 1cm 1.5cm'};
+          }
+          .print-handover-page {
+            page-break-inside: avoid !important;
+            break-inside: avoid !important;
+            width: 100% !important;
+          }
+          .print-handover-page:not(:last-child) {
+            page-break-after: always !important;
+            break-after: page !important;
           }
           html, body {
             background: #ffffff !important;
@@ -997,11 +1028,18 @@ export const PrintModal: React.FC = () => {
                 ? 'Pratinjau Cetak Nomor List (Daftar Peserta per Nomor Lomba)'
                 : activePrintDoc === 'start_list'
                 ? 'Pratinjau Cetak Starting List (Susunan Lintasan Seri)'
+                : activePrintDoc === 'certificate_handover'
+                ? 'Pratinjau Daftar Serah Terima Piagam Juara 1, 2 & 3 (PDF A5)'
                 : 'Pratinjau Cetak Dokumen Resmi (Format Standar A4)'}
             </span>
             {(activePrintDoc === 'entry_list' || activePrintDoc === 'nomor_list' || activePrintDoc === 'start_list' || activePrintDoc === 'start_list_all' || activePrintDoc === 'buku_acara') && (
               <span className="hidden md:inline-flex items-center text-[10.5px] font-semibold bg-sky-950 border border-sky-600/60 text-sky-300 px-2 py-0.5 rounded-full">
                 A4 Potret (Pas Lebar Halaman)
+              </span>
+            )}
+            {activePrintDoc === 'certificate_handover' && (
+              <span className="hidden md:inline-flex items-center text-[10.5px] font-semibold bg-amber-950 border border-amber-500/60 text-amber-300 px-2 py-0.5 rounded-full">
+                A5 {handoverOrientation === 'landscape' ? 'Lanskap' : 'Potret'} · Margin 1,5 cm
               </span>
             )}
           </div>
@@ -1267,6 +1305,66 @@ export const PrintModal: React.FC = () => {
               </>
             )}
 
+            {activePrintDoc === 'certificate_handover' && (
+              <>
+                <div className="flex items-center gap-1.5 bg-slate-800 rounded-lg px-2.5 py-1 text-xs">
+                  <span className="text-slate-400">Nomor Lomba:</span>
+                  <select
+                    value={handoverEventFilter}
+                    onChange={(e) => setHandoverEventFilter(e.target.value)}
+                    className="bg-slate-700 text-white rounded px-2 py-0.5 text-xs font-semibold focus:outline-hidden max-w-[220px] truncate"
+                  >
+                    <option value="ALL">Semua Nomor ({events.length} hal. A5)</option>
+                    {[...events]
+                      .sort((a, b) => a.eventNumber - b.eventNumber)
+                      .map(ev => (
+                        <option key={ev.id} value={ev.id}>
+                          #{ev.eventNumber}: {ev.title}
+                        </option>
+                      ))}
+                  </select>
+                </div>
+
+                <div className="flex items-center bg-slate-800 rounded-lg p-0.5 text-[11px] border border-slate-700">
+                  <button
+                    type="button"
+                    onClick={() => setHandoverOrientation('landscape')}
+                    className={`px-2 py-1 rounded-md font-semibold cursor-pointer transition-colors ${
+                      handoverOrientation === 'landscape'
+                        ? 'bg-amber-500 text-white'
+                        : 'text-slate-300 hover:text-white'
+                    }`}
+                  >
+                    A5 Lanskap
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setHandoverOrientation('portrait')}
+                    className={`px-2 py-1 rounded-md font-semibold cursor-pointer transition-colors ${
+                      handoverOrientation === 'portrait'
+                        ? 'bg-amber-500 text-white'
+                        : 'text-slate-300 hover:text-white'
+                    }`}
+                  >
+                    A5 Potret
+                  </button>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setChairmanDraft(championship.eventChairman || '');
+                    setShowEditChairman(prev => !prev);
+                  }}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium rounded-lg transition-colors cursor-pointer"
+                  title="Ubah nama Ketua Pelaksana yang tampil di bawah tabel"
+                >
+                  <Edit3 className="w-3 h-3 text-amber-400" />
+                  <span>Ketua Pelaksana</span>
+                </button>
+              </>
+            )}
+
             <button
               onClick={handleTriggerPrint}
               className="flex items-center gap-1.5 px-3.5 py-1.5 bg-sky-500 hover:bg-sky-600 text-white text-xs font-bold rounded-lg shadow-xs transition-colors cursor-pointer"
@@ -1339,6 +1437,16 @@ export const PrintModal: React.FC = () => {
             🏁 Hasil Lomba
           </button>
           <button
+            onClick={() => openPrintModal('certificate_handover', printTargetEventId || undefined)}
+            className={`px-2.5 py-1 rounded-md font-semibold shrink-0 transition-colors cursor-pointer ${
+              activePrintDoc === 'certificate_handover'
+                ? 'bg-amber-600 text-white shadow-xs'
+                : 'text-slate-300 hover:text-white hover:bg-slate-700'
+            }`}
+          >
+            📜 Serah Terima Piagam (A5)
+          </button>
+          <button
             onClick={() => openPrintModal('medal_tally')}
             className={`px-2.5 py-1 rounded-md font-semibold shrink-0 transition-colors cursor-pointer ${
               activePrintDoc === 'medal_tally'
@@ -1405,14 +1513,46 @@ export const PrintModal: React.FC = () => {
           </div>
         )}
 
+        {/* Collapsible Ketua Pelaksana Editor Toolbar (screen-only) */}
+        {activePrintDoc === 'certificate_handover' && showEditChairman && (
+          <div className="bg-amber-50 border-b border-amber-200 px-6 py-2.5 flex flex-wrap items-center gap-3 text-xs print:hidden">
+            <span className="font-semibold text-amber-950">Nama Ketua Pelaksana:</span>
+            <input
+              type="text"
+              maxLength={100}
+              value={chairmanDraft}
+              onChange={(e) => setChairmanDraft(e.target.value)}
+              placeholder="Contoh: H. Budi Santoso, S.Pd."
+              className="bg-white border border-amber-300 rounded px-2.5 py-1 text-slate-900 text-xs w-64 focus:outline-hidden focus:border-amber-500"
+            />
+            <button
+              type="button"
+              onClick={() => {
+                updateChampionship({ eventChairman: chairmanDraft.trim().slice(0, 100) });
+                setShowEditChairman(false);
+              }}
+              className="px-3 py-1 bg-amber-600 hover:bg-amber-700 text-white font-semibold rounded text-xs cursor-pointer"
+            >
+              Simpan
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowEditChairman(false)}
+              className="px-2 py-1 text-slate-600 hover:text-slate-900 text-xs cursor-pointer"
+            >
+              Tutup
+            </button>
+          </div>
+        )}
+
         {/* Printable Document Body */}
         <div
           ref={printableRef}
           className="p-6 sm:p-10 overflow-y-auto printable-content font-sans text-slate-900 space-y-6 print:p-0 print:m-0 print:space-y-4 print:overflow-visible print:w-full"
         >
           
-          {/* Official Letterhead (KOP SURAT RESMI) - entry_list, nomor_list, start_list, and buku_acara render their own dedicated LetterheadBanner */}
-          {activePrintDoc !== 'entry_list' && activePrintDoc !== 'nomor_list' && activePrintDoc !== 'start_list' && activePrintDoc !== 'start_list_all' && activePrintDoc !== 'buku_acara' && (
+          {/* Official Letterhead (KOP SURAT RESMI) - entry_list, nomor_list, start_list, buku_acara, and certificate_handover render their own dedicated LetterheadBanner */}
+          {activePrintDoc !== 'entry_list' && activePrintDoc !== 'nomor_list' && activePrintDoc !== 'start_list' && activePrintDoc !== 'start_list_all' && activePrintDoc !== 'buku_acara' && activePrintDoc !== 'certificate_handover' && (
             <LetterheadBanner
               logoLeft={championship.letterheadLogoLeft}
               logoRight={championship.letterheadLogoRight}
@@ -2126,6 +2266,159 @@ export const PrintModal: React.FC = () => {
             </div>
           )}
 
+          {/* DOCUMENT 2B: CERTIFICATE HANDOVER SHEET (DAFTAR SERAH TERIMA PIAGAM JUARA 1, 2 & 3 - A5) */}
+          {activePrintDoc === 'certificate_handover' && (() => {
+            const handoverEvents = [...events]
+              .filter(ev => handoverEventFilter === 'ALL' || ev.id === handoverEventFilter)
+              .sort((a, b) => a.eventNumber - b.eventNumber);
+
+            const rankMedalLabel = (rank: number) => {
+              if (rank === 1) return 'Juara 1 (Emas)';
+              if (rank === 2) return 'Juara 2 (Perak)';
+              if (rank === 3) return 'Juara 3 (Perunggu)';
+              return `Juara ${rank}`;
+            };
+
+            return (
+              <div className="space-y-8 print:space-y-0 text-black">
+                {handoverEvents.map((ev, evIdx) => {
+                  const lanes = ev.heats.flatMap(h => h.lanes);
+                  const podiumLanes = lanes
+                    .filter(l => l.rankInEvent && l.rankInEvent >= 1 && l.rankInEvent <= 3)
+                    .sort((a, b) => (a.rankInEvent || 99) - (b.rankInEvent || 99));
+
+                  const handoverRows: { no: number; athleteName: string; rankLabel: string }[] = [];
+                  [1, 2, 3].forEach(rankNo => {
+                    const matched = podiumLanes.filter(l => l.rankInEvent === rankNo);
+                    if (matched.length > 0) {
+                      matched.forEach(m => {
+                        const ath = athleteMap.get(m.athleteId);
+                        handoverRows.push({
+                          no: handoverRows.length + 1,
+                          athleteName: ath?.name ? ath.name.toUpperCase() : '-',
+                          rankLabel: rankMedalLabel(rankNo),
+                        });
+                      });
+                    } else {
+                      handoverRows.push({
+                        no: handoverRows.length + 1,
+                        athleteName: '-',
+                        rankLabel: rankMedalLabel(rankNo),
+                      });
+                    }
+                  });
+
+                  return (
+                    <div
+                      key={ev.id}
+                      className={`print-handover-page bg-white ${
+                        handoverOrientation === 'landscape'
+                          ? 'max-w-[794px] mx-auto'
+                          : 'max-w-[560px] mx-auto'
+                      } border border-slate-300 rounded-xl p-5 shadow-xs print:max-w-none print:border-0 print:rounded-none print:shadow-none print:p-0 ${
+                        evIdx > 0 ? 'mt-6 print:mt-0' : ''
+                      }`}
+                    >
+                      {/* Kop Surat Resmi */}
+                      <LetterheadBanner
+                        logoLeft={championship.letterheadLogoLeft}
+                        logoRight={championship.letterheadLogoRight}
+                        logoLeftSize={championship.letterheadLogoLeftSize}
+                        logoRightSize={championship.letterheadLogoRightSize}
+                        className="pb-2 border-b-2 border-black"
+                      >
+                        <h1 className="text-sm sm:text-base font-black uppercase text-black tracking-tight leading-tight">
+                          {championship.name}
+                        </h1>
+                        <div className="text-[10px] text-slate-700 mt-0.5 leading-snug">
+                          {championship.venue} · Kolam {championship.poolLength} ({championship.poolLanes} Lintasan) · {formatChampionshipDateRange(championship.startDate, championship.endDate)}
+                        </div>
+                      </LetterheadBanner>
+
+                      {/* Title & Event Info */}
+                      <div className="text-center mt-3 mb-2.5">
+                        <div className="text-xs sm:text-sm font-black uppercase tracking-wide text-black">
+                          DAFTAR SERAH TERIMA PENGAMBILAN PIAGAM
+                        </div>
+                        <div className="text-[11px] font-bold text-slate-800 mt-0.5">
+                          Nomor #{ev.eventNumber}: {ev.title}
+                        </div>
+                      </div>
+
+                      {/* Handover Table — Fit All Columns on One Page */}
+                      <table className="print-handover-table w-full border-collapse border border-black text-black text-[10px] table-fixed">
+                        <colgroup>
+                          <col style={{ width: '6%' }} />
+                          <col style={{ width: '25%' }} />
+                          <col style={{ width: '15%' }} />
+                          <col style={{ width: '20%' }} />
+                          <col style={{ width: '19%' }} />
+                          <col style={{ width: '15%' }} />
+                        </colgroup>
+                        <thead>
+                          <tr className="bg-slate-100 border-b border-black">
+                            <th className="border border-black px-1 py-1.5 text-center font-bold text-black">
+                              No.
+                            </th>
+                            <th className="border border-black px-1.5 py-1.5 text-center font-bold text-black">
+                              Nama Atlet
+                            </th>
+                            <th className="border border-black px-1 py-1.5 text-center font-bold text-black">
+                              Peringkat
+                            </th>
+                            <th className="border border-black px-1.5 py-1.5 text-center font-bold text-black">
+                              Nama Pengambil
+                            </th>
+                            <th className="border border-black px-1.5 py-1.5 text-center font-bold text-black">
+                              Tanda Tangan Pengambil
+                            </th>
+                            <th className="border border-black px-1.5 py-1.5 text-center font-bold text-black">
+                              Keterangan
+                            </th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {handoverRows.map((row) => (
+                            <tr key={`${ev.id}-rank-${row.no}`} className="h-12 print:h-11">
+                              <td className="border border-black px-1 py-1 text-center font-bold align-middle">
+                                {row.no}
+                              </td>
+                              <td className="border border-black px-1.5 py-1 text-left font-semibold align-middle">
+                                {row.athleteName}
+                              </td>
+                              <td className="border border-black px-1 py-1 text-center font-semibold align-middle">
+                                {row.rankLabel}
+                              </td>
+                              <td className="border border-black px-1.5 py-1 align-middle">&nbsp;</td>
+                              <td className="border border-black px-1.5 py-1 align-middle">&nbsp;</td>
+                              <td className="border border-black px-1.5 py-1 align-middle">&nbsp;</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+
+                      {/* Ketua Pelaksana Signature Block */}
+                      <div className="mt-4 flex justify-end text-[10.5px] text-black">
+                        <div className="w-52 text-center">
+                          <div className="text-[10px] text-slate-700 mb-0.5">
+                            {championship.city}, {formatDateToDDMMMMYYYY(new Date().toISOString().slice(0, 10))}
+                          </div>
+                          <div className="font-bold uppercase text-[10px]">
+                            Ketua Pelaksana
+                          </div>
+                          <div className="h-12" />
+                          <div className="font-bold underline">
+                            {championship.eventChairman ? championship.eventChairman : '........................................'}
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            );
+          })()}
+
           {/* DOCUMENT 3: MEDAL TALLY (KLASEMEN MEDALI) */}
           {activePrintDoc === 'medal_tally' && (
             <div className="space-y-6">
@@ -2370,8 +2663,8 @@ export const PrintModal: React.FC = () => {
 
 
 
-          {/* Standard Official Signature Blocks (always present at bottom of printed reports except entry_list and result_sheet) */}
-          {activePrintDoc !== 'entry_list' && activePrintDoc !== 'result_sheet' && (
+          {/* Standard Official Signature Blocks (always present at bottom of printed reports except entry_list, result_sheet, and certificate_handover) */}
+          {activePrintDoc !== 'entry_list' && activePrintDoc !== 'result_sheet' && activePrintDoc !== 'certificate_handover' && (
             <div className="pt-8 border-t border-slate-400 mt-8 text-xs text-center">
               <div className="text-right text-[11px] text-slate-500 mb-4 font-medium">
                 {championship.city}, {formatDateToDDMMMMYYYY(new Date().toISOString().slice(0, 10))}

@@ -83,6 +83,7 @@ export type PrintDocumentType =
   | 'start_list_all'
   | 'buku_acara'
   | 'result_sheet' 
+  | 'certificate_handover'
   | 'medal_tally' 
   | 'best_swimmer' 
   | 'incident_report'

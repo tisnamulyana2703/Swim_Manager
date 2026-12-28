@@ -120,7 +120,7 @@ export const ResultsView: React.FC = () => {
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {/* Segmented control */}
           <div className="flex items-center p-1 bg-slate-100 rounded-lg">
             <button
@@ -149,7 +149,20 @@ export const ResultsView: React.FC = () => {
             </button>
           </div>
 
+          {activeTab === 'event_results' && (
+            <button
+              type="button"
+              onClick={() => openPrintModal('certificate_handover', currentEvent?.id)}
+              className="flex items-center gap-1.5 px-3 py-1.5 bg-amber-500 hover:bg-amber-600 text-white text-xs font-semibold rounded-lg shadow-xs transition-colors cursor-pointer"
+              title="Cetak Daftar Serah Terima Pengambilan Piagam Juara 1, 2 & 3 (PDF A5)"
+            >
+              <Award className="w-3.5 h-3.5" />
+              <span>Serah Terima Piagam</span>
+            </button>
+          )}
+
           <button
+            type="button"
             onClick={() => {
               if (activeTab === 'event_results') openPrintModal('result_sheet', currentEvent?.id);
               else if (activeTab === 'medal_tally') openPrintModal('medal_tally');
