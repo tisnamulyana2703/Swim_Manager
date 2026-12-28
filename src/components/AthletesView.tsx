@@ -18,9 +18,12 @@ import {
   Sparkles,
   Edit2,
   FileSpreadsheet,
-  AlertTriangle
+  AlertTriangle,
+  ListPlus,
+  CheckCircle2
 } from 'lucide-react';
 import { ExcelImportModal } from './ExcelImportModal';
+import { ManualLaneEntryModal } from './ManualLaneEntryModal';
 
 export const AthletesView: React.FC = () => {
   const { 
@@ -51,6 +54,9 @@ export const AthletesView: React.FC = () => {
   const [showDeleteAllModal, setShowDeleteAllModal] = useState(false);
   const [includeClubsInDelete, setIncludeClubsInDelete] = useState(false);
   const [editingAthleteId, setEditingAthleteId] = useState<string | null>(null);
+  const [manualModalMode, setManualModalMode] = useState<'add_events' | 'late_athlete' | null>(null);
+  const [manualTargetAthlete, setManualTargetAthlete] = useState<Athlete | null>(null);
+  const [manualNotice, setManualNotice] = useState<string | null>(null);
   const [athName, setAthName] = useState('');
   const [athRegNumber, setAthRegNumber] = useState('');
   const [athNik, setAthNik] = useState('');
@@ -251,7 +257,7 @@ export const AthletesView: React.FC = () => {
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {/* Segmented Control */}
           <div className="flex items-center p-1 bg-slate-100 rounded-lg">
             <button
@@ -273,7 +279,7 @@ export const AthletesView: React.FC = () => {
           </div>
 
           {activeSubTab === 'athletes' ? (
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
                 onClick={() => setShowDeleteAllModal(true)}
@@ -292,6 +298,18 @@ export const AthletesView: React.FC = () => {
               >
                 <FileSpreadsheet className="w-3.5 h-3.5" />
                 <span>Impor Excel</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setManualTargetAthlete(null);
+                  setManualModalMode('late_athlete');
+                }}
+                className="flex items-center gap-1.5 px-3 py-1.5 bg-amber-500 hover:bg-amber-600 text-white text-xs font-semibold rounded-lg shadow-xs transition-colors cursor-pointer"
+                title="Tambah peserta susulan dan input seri/lintasan secara manual tanpa mengubah undian yang sudah ada"
+              >
+                <ListPlus className="w-3.5 h-3.5" />
+                <span>Peserta Susulan</span>
               </button>
               <button
                 type="button"
@@ -326,6 +344,23 @@ export const AthletesView: React.FC = () => {
           )}
         </div>
       </div>
+
+      {manualNotice && (
+        <div className="bg-emerald-50 border border-emerald-200 text-emerald-900 rounded-xl px-4 py-2.5 flex items-center justify-between gap-3 text-xs">
+          <div className="flex items-center gap-2">
+            <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+            <span>{manualNotice}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setManualNotice(null)}
+            className="text-emerald-600 hover:text-emerald-900 cursor-pointer shrink-0"
+            title="Tutup pemberitahuan"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
 
       {activeSubTab === 'athletes' && (
         <div className="space-y-4">
@@ -434,12 +469,25 @@ export const AthletesView: React.FC = () => {
                             <div className="space-y-0.5">
                               {ath.registeredEvents.map(r => {
                                 const ev = events.find(e => e.id === r.eventId);
+                                const laneLoc = ev?.heats
+                                  ?.flatMap(h => h.lanes.map(l => ({ heatNumber: h.heatNumber, laneNumber: l.laneNumber, athleteId: l.athleteId })))
+                                  .find(l => l.athleteId === ath.id);
                                 return (
-                                  <div key={r.eventId} className="text-[11px] text-slate-600">
-                                    <span className="font-medium">#{ev?.eventNumber || '?'}:</span> {ev?.title?.split(' ')[0]} {ev?.title?.split(' ')[1]}
-                                    <span className="font-mono text-slate-400 ml-1">
+                                  <div key={r.eventId} className="text-[11px] text-slate-600 flex items-center flex-wrap gap-1">
+                                    <span>
+                                      <span className="font-medium">#{ev?.eventNumber || '?'}:</span> {ev?.title?.split(' ')[0]} {ev?.title?.split(' ')[1]}
+                                    </span>
+                                    <span className="font-mono text-slate-400">
                                       ({(!r.seedTime || r.seedTime === '00:00.00' || r.seedTime === '0' || r.seedTime === 'NT') ? 'NT' : r.seedTime})
                                     </span>
+                                    {laneLoc && (
+                                      <span
+                                        className="font-mono text-[10px] font-bold text-amber-800 bg-amber-50 border border-amber-200 px-1 rounded"
+                                        title={`Seri ${laneLoc.heatNumber}, Lintasan ${laneLoc.laneNumber}`}
+                                      >
+                                        S{laneLoc.heatNumber}/L{laneLoc.laneNumber}
+                                      </span>
+                                    )}
                                   </div>
                                 );
                               })}
@@ -454,13 +502,27 @@ export const AthletesView: React.FC = () => {
                           <td className="py-3 px-4 text-right">
                             <div className="flex items-center justify-end gap-1">
                               <button
+                                type="button"
+                                onClick={() => {
+                                  setManualTargetAthlete(ath);
+                                  setManualModalMode('add_events');
+                                }}
+                                className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold text-amber-700 bg-amber-50 hover:bg-amber-500 hover:text-white border border-amber-200 hover:border-amber-500 rounded-md transition-colors cursor-pointer"
+                                title="Tambah nomor lomba & atur lintasan manual tanpa mengubah undian yang sudah ada"
+                              >
+                                <ListPlus className="w-3 h-3" />
+                                <span>+ Nomor</span>
+                              </button>
+                              <button
+                                type="button"
                                 onClick={() => handleOpenEditAthlete(ath)}
-                                className="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-md transition-colors"
+                                className="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-md transition-colors cursor-pointer"
                                 title="Edit Biodata & Nomor Lomba"
                               >
                                 <Edit2 className="w-3.5 h-3.5" />
                               </button>
                               <button
+                                type="button"
                                 onClick={() => {
                                   if (confirm(`Hapus atlet ${ath.name}?`)) {
                                     deleteAthlete(ath.id);
@@ -845,6 +907,19 @@ export const AthletesView: React.FC = () => {
         isOpen={showExcelModal}
         onClose={() => setShowExcelModal(false)}
       />
+
+      {/* Manual Lane Entry Modal (Add Event to Existing Athlete / Late Athlete) */}
+      {manualModalMode && (
+        <ManualLaneEntryModal
+          mode={manualModalMode}
+          athlete={manualTargetAthlete}
+          onClose={() => {
+            setManualModalMode(null);
+            setManualTargetAthlete(null);
+          }}
+          onSuccess={(msg) => setManualNotice(msg)}
+        />
+      )}
 
       {/* Delete All Data Confirmation Modal */}
       {showDeleteAllModal && (

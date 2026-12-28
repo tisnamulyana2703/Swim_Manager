@@ -130,6 +130,31 @@ interface SwimDataContextType {
   }) => void;
   updateAthlete: (id: string, updates: Partial<Athlete>) => void;
   deleteAthlete: (id: string) => void;
+  addEventsToExistingAthlete: (
+    athleteId: string,
+    placements: {
+      eventId: string;
+      seedTime: string;
+      heatNumber?: number;
+      laneNumber?: number;
+    }[]
+  ) => { ok: boolean; error?: string };
+  addLateAthlete: (
+    athleteData: {
+      nik?: string;
+      regNumber?: string;
+      name: string;
+      gender: 'MALE' | 'FEMALE';
+      birthDate: string;
+      clubId: string;
+    },
+    placements: {
+      eventId: string;
+      seedTime: string;
+      heatNumber?: number;
+      laneNumber?: number;
+    }[]
+  ) => { ok: boolean; error?: string };
   deleteAllAthletes: (clearClubsToo?: boolean) => void;
   importBulkAthletes: (newRows: {
     nik?: string;
@@ -691,6 +716,236 @@ export const SwimDataProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     setAthletes(prev => prev.filter(a => a.id !== id));
     deleteDoc(doc(db, 'athletes', id))
       .catch(err => console.warn('Firestore deleteAthlete:', err));
+  };
+
+  // Helper: normalize seed time string
+  const normalizeSeedEntry = (rawSeed: string) => {
+    const trimmed = (rawSeed || '').trim();
+    const isZeroOrEmpty = !trimmed || trimmed.toUpperCase() === 'NT' || /^0{1,2}:00[.:]00$/.test(trimmed) || trimmed === '0';
+    const seedTime = isZeroOrEmpty ? 'NT' : trimmed;
+    const seedTimeMs = isZeroOrEmpty ? 0 : parseTimeToMs(seedTime);
+    return {
+      seedTime: seedTimeMs > 0 ? seedTime : 'NT',
+      seedTimeMs: seedTimeMs > 0 ? seedTimeMs : 0,
+    };
+  };
+
+  // Helper: insert an athlete into an explicit heat/lane without touching any existing swimmer's draw
+  const applyManualHeatInsertion = (
+    event: SwimEvent,
+    athleteId: string,
+    seedTime: string,
+    seedTimeMs: number,
+    heatNumber: number,
+    laneNumber: number
+  ): { ok: boolean; event?: SwimEvent; error?: string } => {
+    if (!Number.isInteger(heatNumber) || heatNumber < 1) {
+      return { ok: false, error: `Nomor seri tidak valid pada acara #${event.eventNumber}.` };
+    }
+    if (!Number.isInteger(laneNumber) || laneNumber < 1 || laneNumber > championship.poolLanes) {
+      return { ok: false, error: `Nomor lintasan harus antara 1–${championship.poolLanes} pada acara #${event.eventNumber}.` };
+    }
+
+    const clonedHeats = JSON.parse(JSON.stringify(event.heats || [])) as Heat[];
+
+    // Check if this athlete already occupies another lane in the event
+    const existingLoc = clonedHeats
+      .flatMap(h => h.lanes.map(l => ({ heatNumber: h.heatNumber, laneNumber: l.laneNumber, athleteId: l.athleteId })))
+      .find(l => l.athleteId === athleteId);
+    if (existingLoc && (existingLoc.heatNumber !== heatNumber || existingLoc.laneNumber !== laneNumber)) {
+      return {
+        ok: false,
+        error: `Atlet sudah ditempatkan di Acara #${event.eventNumber} (Seri ${existingLoc.heatNumber} / Lintasan ${existingLoc.laneNumber}).`,
+      };
+    }
+
+    let targetHeat = clonedHeats.find(h => h.heatNumber === heatNumber);
+    if (!targetHeat) {
+      targetHeat = {
+        heatNumber,
+        isCompleted: false,
+        lanes: [],
+      };
+      clonedHeats.push(targetHeat);
+      clonedHeats.sort((a, b) => a.heatNumber - b.heatNumber);
+    }
+
+    const occupant = targetHeat.lanes.find(l => l.laneNumber === laneNumber);
+    if (occupant && occupant.athleteId !== athleteId) {
+      const occAthlete = athletes.find(a => a.id === occupant.athleteId);
+      return {
+        ok: false,
+        error: `Acara #${event.eventNumber} Seri ${heatNumber} Lintasan ${laneNumber} sudah terisi oleh ${occAthlete?.name || 'peserta lain'}. Pilih lintasan kosong atau buat seri baru.`,
+      };
+    }
+
+    if (occupant && occupant.athleteId === athleteId) {
+      occupant.seedTime = seedTime;
+      occupant.seedTimeMs = seedTimeMs;
+    } else {
+      targetHeat.lanes.push({
+        heatNumber,
+        laneNumber,
+        athleteId,
+        seedTime,
+        seedTimeMs,
+        finalTime: null,
+        finalTimeMs: null,
+        status: 'PENDING',
+        rankInHeat: null,
+        rankInEvent: null,
+        points: 0,
+        isNewRecord: false,
+      });
+      targetHeat.lanes.sort((a, b) => a.laneNumber - b.laneNumber);
+    }
+
+    const updatedEvent: SwimEvent = {
+      ...event,
+      heats: clonedHeats,
+      status: event.status === 'NOT_SEEDED' ? 'SEEDED' : event.status,
+    };
+    return { ok: true, event: updatedEvent };
+  };
+
+  // Add one or more new events to an already-registered athlete without altering existing heats/lanes
+  const addEventsToExistingAthlete = (
+    athleteId: string,
+    placements: {
+      eventId: string;
+      seedTime: string;
+      heatNumber?: number;
+      laneNumber?: number;
+    }[]
+  ): { ok: boolean; error?: string } => {
+    const athlete = athletes.find(a => a.id === athleteId);
+    if (!athlete) return { ok: false, error: 'Data atlet tidak ditemukan.' };
+    if (placements.length === 0) return { ok: false, error: 'Pilih minimal satu nomor lomba baru.' };
+
+    const updatedRegisteredEvents = [...(athlete.registeredEvents || [])];
+    const modifiedEventsMap = new Map<string, SwimEvent>();
+
+    for (const p of placements) {
+      const ev = modifiedEventsMap.get(p.eventId) || events.find(e => e.id === p.eventId);
+      if (!ev) return { ok: false, error: 'Nomor lomba tidak ditemukan.' };
+
+      if (updatedRegisteredEvents.some(r => r.eventId === p.eventId)) {
+        return { ok: false, error: `Atlet sudah terdaftar pada Acara #${ev.eventNumber}.` };
+      }
+
+      const { seedTime, seedTimeMs } = normalizeSeedEntry(p.seedTime);
+
+      if (p.heatNumber !== undefined && p.laneNumber !== undefined) {
+        const res = applyManualHeatInsertion(ev, athleteId, seedTime, seedTimeMs, p.heatNumber, p.laneNumber);
+        if (!res.ok || !res.event) return { ok: false, error: res.error || 'Gagal menempatkan lintasan.' };
+        modifiedEventsMap.set(ev.id, res.event);
+      }
+
+      updatedRegisteredEvents.push({
+        eventId: p.eventId,
+        seedTime,
+        seedTimeMs,
+      });
+    }
+
+    const updatedAthlete: Athlete = {
+      ...athlete,
+      registeredEvents: updatedRegisteredEvents,
+    };
+
+    setAthletes(prev => prev.map(a => a.id === athleteId ? updatedAthlete : a));
+    if (modifiedEventsMap.size > 0) {
+      setEvents(prev => prev.map(ev => modifiedEventsMap.get(ev.id) || ev));
+    }
+
+    const batch = writeBatch(db);
+    batch.set(doc(db, 'athletes', athleteId), cleanForFirestore(updatedAthlete));
+    modifiedEventsMap.forEach((ev, evId) => {
+      batch.set(doc(db, 'events', evId), cleanForFirestore(ev));
+    });
+    batch.commit().catch(err => console.warn('Firestore addEventsToExistingAthlete:', err));
+
+    return { ok: true };
+  };
+
+  // Register a late athlete and place them manually into selected heats/lanes without touching existing draws
+  const addLateAthlete = (
+    athleteData: {
+      nik?: string;
+      regNumber?: string;
+      name: string;
+      gender: 'MALE' | 'FEMALE';
+      birthDate: string;
+      clubId: string;
+    },
+    placements: {
+      eventId: string;
+      seedTime: string;
+      heatNumber?: number;
+      laneNumber?: number;
+    }[]
+  ): { ok: boolean; error?: string } => {
+    const cleanName = (athleteData.name || '').trim().slice(0, 150);
+    const cleanClubId = (athleteData.clubId || '').trim().slice(0, 100);
+    if (!cleanName || !cleanClubId) {
+      return { ok: false, error: 'Nama atlet dan asal klub wajib diisi.' };
+    }
+
+    const newAthleteId = `ath-${Date.now()}`;
+    const age = calculateAge(athleteData.birthDate, championship.cutoffDate);
+    const ageGroup = determineAgeGroup(age);
+    const regNumber = (athleteData.regNumber?.trim() || generateRegisterNumber(cleanName, athletes.length + 1)).slice(0, 50);
+    const nik = (athleteData.nik?.trim() || regNumber).slice(0, 50);
+
+    const registeredEvents: Athlete['registeredEvents'] = [];
+    const modifiedEventsMap = new Map<string, SwimEvent>();
+
+    for (const p of placements) {
+      const ev = modifiedEventsMap.get(p.eventId) || events.find(e => e.id === p.eventId);
+      if (!ev) return { ok: false, error: 'Nomor lomba tidak ditemukan.' };
+      if (registeredEvents.some(r => r.eventId === p.eventId)) continue;
+
+      const { seedTime, seedTimeMs } = normalizeSeedEntry(p.seedTime);
+
+      if (p.heatNumber !== undefined && p.laneNumber !== undefined) {
+        const res = applyManualHeatInsertion(ev, newAthleteId, seedTime, seedTimeMs, p.heatNumber, p.laneNumber);
+        if (!res.ok || !res.event) return { ok: false, error: res.error || 'Gagal menempatkan lintasan.' };
+        modifiedEventsMap.set(ev.id, res.event);
+      }
+
+      registeredEvents.push({
+        eventId: p.eventId,
+        seedTime,
+        seedTimeMs,
+      });
+    }
+
+    const newAthlete: Athlete = {
+      id: newAthleteId,
+      regNumber,
+      nik,
+      name: cleanName,
+      gender: athleteData.gender,
+      birthDate: athleteData.birthDate.slice(0, 20),
+      clubId: cleanClubId,
+      age,
+      ageGroup,
+      registeredEvents,
+    };
+
+    setAthletes(prev => [...prev, newAthlete]);
+    if (modifiedEventsMap.size > 0) {
+      setEvents(prev => prev.map(ev => modifiedEventsMap.get(ev.id) || ev));
+    }
+
+    const batch = writeBatch(db);
+    batch.set(doc(db, 'athletes', newAthleteId), cleanForFirestore(newAthlete));
+    modifiedEventsMap.forEach((ev, evId) => {
+      batch.set(doc(db, 'events', evId), cleanForFirestore(ev));
+    });
+    batch.commit().catch(err => console.warn('Firestore addLateAthlete:', err));
+
+    return { ok: true };
   };
 
   const deleteAllAthletes = async (clearClubsToo: boolean = false) => {
@@ -1445,6 +1700,8 @@ export const SwimDataProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         addAthlete,
         updateAthlete,
         deleteAthlete,
+        addEventsToExistingAthlete,
+        addLateAthlete,
         deleteAllAthletes,
         importBulkAthletes,
         addEvent,
