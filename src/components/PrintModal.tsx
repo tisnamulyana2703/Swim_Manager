@@ -2218,17 +2218,27 @@ export const PrintModal: React.FC = () => {
                 </div>
               </div>
 
-              <table className="w-full text-left text-xs border border-slate-300">
+              <table className="w-full text-left text-xs border border-slate-300 table-fixed">
+                <colgroup>
+                  <col style={{ width: '7%' }} />
+                  <col style={{ width: '33%' }} />
+                  <col style={{ width: '14%' }} />
+                  <col style={{ width: '9%' }} />
+                  <col style={{ width: '7%' }} />
+                  <col style={{ width: '12%' }} />
+                  <col style={{ width: '8%' }} />
+                  <col style={{ width: '10%' }} />
+                </colgroup>
                 <thead className="bg-slate-100 border-b border-slate-300 font-bold text-slate-700 text-[11px]">
                   <tr>
-                    <th className="py-2 px-2 text-center border-r w-12">Peringkat</th>
-                    <th className="py-2 px-3 text-center border-r">Nama Perenang</th>
-                    <th className="py-2 px-3 text-center border-r font-mono">No. Register</th>
-                    <th className="py-2 px-3 text-center border-r">Klub</th>
-                    <th className="py-2 px-2 text-center border-r font-mono">S/L</th>
-                    <th className="py-2 px-3 text-center font-mono border-r">Waktu Finis</th>
-                    <th className="py-2 px-3 text-center font-mono border-r">Selisih</th>
-                    <th className="py-2 px-3 text-center">Keterangan</th>
+                    <th className="py-2 px-1 text-center border-r">Rank</th>
+                    <th className="py-2 px-2 text-center border-r">Nama Perenang</th>
+                    <th className="py-2 px-2 text-center border-r font-mono">No. Register</th>
+                    <th className="py-2 px-1.5 text-center border-r">Klub</th>
+                    <th className="py-2 px-1 text-center border-r font-mono">S/L</th>
+                    <th className="py-2 px-2 text-center font-mono border-r">Waktu Finis</th>
+                    <th className="py-2 px-1 text-center font-mono border-r">Selisih</th>
+                    <th className="py-2 px-1.5 text-center">Keterangan</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200">
@@ -2237,22 +2247,22 @@ export const PrintModal: React.FC = () => {
                     const clb = ath ? clubMap.get(ath.clubId) : null;
                     return (
                       <tr key={`res-${lane.heatNumber}-${lane.laneNumber}-${lane.athleteId || idx}`} className={lane.rankInEvent === 1 ? 'bg-amber-50/70 font-semibold' : ''}>
-                        <td className="py-2 px-2 text-center font-mono font-bold border-r">
+                        <td className="py-2 px-1 text-center font-mono font-bold border-r">
                           {lane.rankInEvent ? `#${lane.rankInEvent}` : '-'}
                         </td>
-                        <td className="py-2 px-3 text-slate-900 border-r">{ath?.name}</td>
-                        <td className="py-2 px-3 font-mono text-slate-600 border-r">{ath?.regNumber || ath?.nik || '-'}</td>
-                        <td className="py-2 px-3 text-slate-700 border-r">{clb?.code}</td>
-                        <td className="py-2 px-2 text-center font-mono text-slate-500 border-r">
+                        <td className="py-2 px-2 text-slate-900 border-r">{ath?.name}</td>
+                        <td className="py-2 px-2 text-center font-mono text-slate-600 border-r">{ath?.regNumber || ath?.nik || '-'}</td>
+                        <td className="py-2 px-1.5 text-center text-slate-700 border-r">{clb?.code}</td>
+                        <td className="py-2 px-1 text-center font-mono text-slate-500 border-r">
                           S{lane.heatNumber}/L{lane.laneNumber}
                         </td>
-                        <td className="py-2 px-3 text-right font-mono font-bold text-slate-900 border-r tabular-nums">
+                        <td className="py-2 px-2 text-right font-mono font-bold text-slate-900 border-r tabular-nums">
                           {lane.finalTime || 'DNS'}
                         </td>
-                        <td className="py-2 px-3 text-right font-mono text-slate-500 border-r tabular-nums">
+                        <td className="py-2 px-1 text-right font-mono text-slate-500 border-r tabular-nums">
                           {formatTimeDifference(lane.finalTimeMs || 0, winnerMs)}
                         </td>
-                        <td className="py-2 px-3 text-xs text-slate-500">
+                        <td className="py-2 px-1.5 text-center text-xs text-slate-500">
                           {lane.status === 'DQ' && <span className="text-rose-600 font-bold">DQ ({lane.dqReason || 'Disqualified'})</span>}
                           {lane.status === 'DNS' && <span className="text-amber-600">DNS</span>}
                           {lane.status === 'DNF' && <span className="text-amber-600">DNF</span>}
