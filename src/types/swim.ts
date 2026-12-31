@@ -194,7 +194,7 @@ export interface ChampionshipInfo {
   subTitle: string;
   venue: string;
   poolLength: '50m' | '25m';
-  poolLanes: 6 | 8 | 10;
+  poolLanes: number;
   startDate: string;
   endDate: string;
   cutoffDate: string; // Date used to calculate age group

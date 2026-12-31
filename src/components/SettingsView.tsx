@@ -6,7 +6,14 @@
 import React, { useState } from 'react';
 import { useSwimData } from '../context/SwimDataContext';
 import { ChampionshipInfo, CustomAgeGroupConfig, LaneDetailConfig, LaneSeedingMode, StrokeConfig } from '../types/swim';
-import { getDefaultLaneColor, getLaneOrder } from '../utils/seeding';
+import {
+  getCenterLanes,
+  getDefaultLaneColor,
+  getLaneOrder,
+  MAX_POOL_LANES,
+  MIN_POOL_LANES,
+  normalizePoolLanes,
+} from '../utils/seeding';
 import { 
   Settings, 
   Trophy, 
@@ -57,7 +64,7 @@ interface PresetItem {
   city: string;
   organizer: string;
   poolLength: '50m' | '25m';
-  poolLanes: 6 | 8 | 10;
+  poolLanes: number;
   activeLanes?: number[];
   laneWidthMeters?: number;
   laneSeedingMode?: LaneSeedingMode;
@@ -355,9 +362,26 @@ export const SettingsView: React.FC = () => {
     setTimeout(() => setSaveSuccess(false), 3000);
   };
 
-  const poolLanes = formData.poolLanes || 8;
-  const activeLanes = formData.activeLanes || Array.from({ length: poolLanes }, (_, i) => i + 1);
-  const currentLaneOrder = getLaneOrder(poolLanes, activeLanes, formData.customLaneOrder);
+  const poolLanes = normalizePoolLanes(formData.poolLanes || 8);
+  const activeLanes = (formData.activeLanes || Array.from({ length: poolLanes }, (_, i) => i + 1))
+    .filter(l => l >= 1 && l <= poolLanes);
+  const effectiveActiveLanes = activeLanes.length > 0 ? activeLanes : Array.from({ length: poolLanes }, (_, i) => i + 1);
+  const currentLaneOrder = getLaneOrder(poolLanes, effectiveActiveLanes, formData.customLaneOrder);
+  const centerLanes = getCenterLanes(poolLanes);
+  const centerLanesLabel = centerLanes.map(l => `L${l}`).join('/');
+
+  const getCenterPresetLanes = (count: number): number[] => {
+    const n = normalizePoolLanes(count);
+    if (n <= 4) return Array.from({ length: n }, (_, i) => i + 1);
+    if (n % 2 === 1) {
+      const target = n >= 7 ? 5 : 3;
+      const start = Math.floor((n - target) / 2) + 1;
+      return Array.from({ length: target }, (_, i) => start + i);
+    }
+    const start = Math.floor((n - 4) / 2) + 1;
+    return Array.from({ length: 4 }, (_, i) => start + i);
+  };
+  const centerPresetLanes = getCenterPresetLanes(poolLanes);
 
   const handleInputChange = (field: keyof ChampionshipInfo, value: any) => {
     setFormData(prev => ({
@@ -366,8 +390,9 @@ export const SettingsView: React.FC = () => {
     }));
   };
 
-  // Change pool lane count (6, 8, or 10)
-  const handlePoolLanesChange = (newLanes: 6 | 8 | 10) => {
+  // Change pool lane count (1..12, even or odd)
+  const handlePoolLanesChange = (rawLanes: number) => {
+    const newLanes = normalizePoolLanes(rawLanes);
     const allLanes = Array.from({ length: newLanes }, (_, i) => i + 1);
     const standardOrder = getLaneOrder(newLanes);
 
@@ -383,11 +408,13 @@ export const SettingsView: React.FC = () => {
   // Toggle single lane active / inactive
   const toggleLaneActive = (laneNum: number) => {
     setFormData(prev => {
-      const current = prev.activeLanes || Array.from({ length: prev.poolLanes }, (_, i) => i + 1);
+      const total = normalizePoolLanes(prev.poolLanes || 8);
+      const minActive = total <= 1 ? 1 : 2;
+      const current = (prev.activeLanes || Array.from({ length: total }, (_, i) => i + 1))
+        .filter(l => l >= 1 && l <= total);
       const exists = current.includes(laneNum);
       if (exists) {
-        if (current.length <= 2) {
-          alert('Minimal 2 lintasan harus tetap aktif untuk menyelenggarakan perlombaan!');
+        if (current.length <= minActive) {
           return prev;
         }
         const updated = current.filter(l => l !== laneNum);
@@ -401,19 +428,20 @@ export const SettingsView: React.FC = () => {
 
   // Quick Presets for Active & Buffer Lanes
   const handleSetPresetBuffer = (presetType: 'all' | 'buffer_outer' | 'center_only') => {
-    const count = formData.poolLanes;
+    const count = normalizePoolLanes(formData.poolLanes);
     let newActive: number[] = [];
 
     if (presetType === 'all') {
       newActive = Array.from({ length: count }, (_, i) => i + 1);
     } else if (presetType === 'buffer_outer') {
-      // Deactivate outer lanes (1 and count)
-      newActive = Array.from({ length: count }, (_, i) => i + 1).filter(l => l !== 1 && l !== count);
+      if (count < 4) {
+        newActive = Array.from({ length: count }, (_, i) => i + 1);
+      } else {
+        // Deactivate outer lanes (1 and count)
+        newActive = Array.from({ length: count }, (_, i) => i + 1).filter(l => l !== 1 && l !== count);
+      }
     } else if (presetType === 'center_only') {
-      // 4 middle lanes
-      if (count === 8) newActive = [3, 4, 5, 6];
-      else if (count === 10) newActive = [4, 5, 6, 7];
-      else newActive = [2, 3, 4, 5];
+      newActive = getCenterPresetLanes(count);
     }
 
     setFormData(prev => ({
@@ -1100,26 +1128,72 @@ export const SettingsView: React.FC = () => {
                   </div>
 
                   {/* Jumlah Lintasan Fisik Kolam */}
-                  <div className="p-4 rounded-xl border border-slate-200 bg-slate-50/50 space-y-2">
-                    <span className="block text-[11px] font-bold text-slate-700 uppercase">
-                      Jumlah Lintasan Fisik Kolam
-                    </span>
-                    <div className="grid grid-cols-3 gap-2">
-                      {[6, 8, 10].map(lanes => (
+                  <div className="p-4 rounded-xl border border-slate-200 bg-slate-50/50 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="block text-[11px] font-bold text-slate-700 uppercase">
+                        Jumlah Lintasan Fisik Kolam
+                      </span>
+                      <span className="text-[10px] font-bold text-sky-700 bg-sky-100 border border-sky-200 px-1.5 py-0.5 rounded-md">
+                        {poolLanes % 2 === 0 ? 'Genap' : 'Ganjil'} · Maks {MAX_POOL_LANES}
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-5 gap-1.5">
+                      {[6, 8, 9, 10, 12].map(lanes => (
                         <button
                           key={lanes}
                           type="button"
-                          onClick={() => handlePoolLanesChange(lanes as 6 | 8 | 10)}
-                          className={`p-2.5 rounded-lg border text-center transition-all cursor-pointer ${
-                            formData.poolLanes === lanes
+                          onClick={() => handlePoolLanesChange(lanes)}
+                          className={`py-2 px-1 rounded-lg border text-center transition-all cursor-pointer ${
+                            poolLanes === lanes
                               ? 'border-sky-500 bg-sky-50 text-sky-950 font-bold shadow-2xs'
                               : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
                           }`}
                         >
-                          <div className="text-sm font-extrabold font-mono">{lanes}</div>
-                          <div className="text-[10px] text-slate-500">Lintasan</div>
+                          <div className="text-sm font-extrabold font-mono leading-none">{lanes}</div>
+                          <div className="text-[9px] text-slate-500 mt-1">Lintasan</div>
                         </button>
                       ))}
+                    </div>
+
+                    <div className="flex items-center justify-between gap-2 pt-0.5">
+                      <span className="text-[10.5px] font-medium text-slate-600">
+                        Atur kustom ({MIN_POOL_LANES}–{MAX_POOL_LANES}):
+                      </span>
+                      <div className="inline-flex items-center rounded-lg border border-slate-300 bg-white overflow-hidden shadow-2xs">
+                        <button
+                          type="button"
+                          disabled={poolLanes <= MIN_POOL_LANES}
+                          onClick={() => handlePoolLanesChange(poolLanes - 1)}
+                          className="w-7 h-7 flex items-center justify-center text-sm font-bold text-slate-700 hover:bg-slate-100 disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer"
+                          aria-label="Kurangi jumlah lintasan"
+                        >
+                          −
+                        </button>
+                        <input
+                          type="number"
+                          min={MIN_POOL_LANES}
+                          max={MAX_POOL_LANES}
+                          step={1}
+                          value={poolLanes}
+                          onChange={e => {
+                            const parsed = parseInt(e.target.value, 10);
+                            if (!Number.isNaN(parsed)) {
+                              handlePoolLanesChange(parsed);
+                            }
+                          }}
+                          className="w-10 h-7 text-center font-mono font-extrabold text-xs text-slate-900 border-x border-slate-200 focus:outline-hidden focus:bg-sky-50"
+                        />
+                        <button
+                          type="button"
+                          disabled={poolLanes >= MAX_POOL_LANES}
+                          onClick={() => handlePoolLanesChange(poolLanes + 1)}
+                          className="w-7 h-7 flex items-center justify-center text-sm font-bold text-slate-700 hover:bg-slate-100 disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer"
+                          aria-label="Tambah jumlah lintasan"
+                        >
+                          +
+                        </button>
+                      </div>
                     </div>
                   </div>
 
@@ -1187,9 +1261,10 @@ export const SettingsView: React.FC = () => {
 
                     <button
                       type="button"
+                      disabled={poolLanes < 4}
                       onClick={() => handleSetPresetBuffer('buffer_outer')}
-                      className={`px-2.5 py-1 rounded-md font-medium transition-colors cursor-pointer ${
-                        activeLanes.length === poolLanes - 2 && !activeLanes.includes(1) && !activeLanes.includes(poolLanes)
+                      className={`px-2.5 py-1 rounded-md font-medium transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
+                        poolLanes >= 4 && activeLanes.length === poolLanes - 2 && !activeLanes.includes(1) && !activeLanes.includes(poolLanes)
                           ? 'bg-amber-600 text-white font-bold' 
                           : 'text-slate-600 hover:bg-slate-100'
                       }`}
@@ -1202,18 +1277,28 @@ export const SettingsView: React.FC = () => {
                       type="button"
                       onClick={() => handleSetPresetBuffer('center_only')}
                       className={`px-2.5 py-1 rounded-md font-medium transition-colors cursor-pointer ${
-                        activeLanes.length === 4
+                        activeLanes.length === centerPresetLanes.length && centerPresetLanes.every(l => activeLanes.includes(l))
                           ? 'bg-indigo-600 text-white font-bold' 
                           : 'text-slate-600 hover:bg-slate-100'
                       }`}
                     >
-                      4 Lintasan Tengah Saja
+                      {centerPresetLanes.length} Lintasan Tengah Saja
                     </button>
                   </div>
                 </div>
 
                 {/* Grid Kartu Setiap Lintasan dengan Toggle */}
-                <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2.5 pt-2">
+                <div className={`grid grid-cols-2 sm:grid-cols-4 gap-2.5 pt-2 ${
+                  poolLanes <= 6
+                    ? 'lg:grid-cols-6'
+                    : poolLanes === 7
+                      ? 'lg:grid-cols-7'
+                      : poolLanes === 8
+                        ? 'lg:grid-cols-8'
+                        : poolLanes <= 10
+                          ? 'lg:grid-cols-5'
+                          : 'lg:grid-cols-6'
+                }`}>
                   {Array.from({ length: poolLanes }, (_, i) => i + 1).map(laneNum => {
                     const isActive = activeLanes.includes(laneNum);
                     const colorInfo = getDefaultLaneColor(laneNum, poolLanes);
@@ -1292,7 +1377,7 @@ export const SettingsView: React.FC = () => {
                       <CheckCircle2 className="w-4 h-4 text-sky-600" />
                     </div>
                     <p className="text-[11px] font-normal text-slate-500 mt-1">
-                      Perenang tercepat (Seed #1) ditempatkan di lintasan tengah (L4/L5), diikuti menyebar ke arah luar zig-zag.
+                      Perenang tercepat (Seed #1) ditempatkan di lintasan tengah ({centerLanesLabel}), diikuti menyebar ke arah luar zig-zag.
                     </p>
                   </label>
 

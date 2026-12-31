@@ -509,7 +509,7 @@ export function parseSheetsToChampionshipData(
       const lanesMatch = val.match(/(\d+)\s*lintasan/i);
       if (lanesMatch) {
         const lanesNum = parseInt(lanesMatch[1], 10);
-        if (lanesNum === 6 || lanesNum === 8 || lanesNum === 10) {
+        if (lanesNum >= 1 && lanesNum <= 12) {
           championship.poolLanes = lanesNum;
         }
       }

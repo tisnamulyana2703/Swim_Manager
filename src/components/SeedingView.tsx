@@ -5,7 +5,7 @@
 
 import React, { useState } from 'react';
 import { useSwimData } from '../context/SwimDataContext';
-import { getLaneOrder, getDefaultLaneColor } from '../utils/seeding';
+import { getCenterLanes, getLaneOrder, getDefaultLaneColor } from '../utils/seeding';
 import { formatAgeGroupLabel } from '../utils/timeUtils';
 import { 
   Sliders, 
@@ -61,12 +61,9 @@ export const SeedingView: React.FC = () => {
     championship.activeLanes,
     championship.customLaneOrder
   );
-  const centerLanes =
-    championship.poolLanes === 6
-      ? [3, 4]
-      : championship.poolLanes === 10
-        ? [5, 6]
-        : [4, 5];
+  const centerLanes = getCenterLanes(championship.poolLanes);
+  const centerLanesLabel = centerLanes.length === 1 ? `${centerLanes[0]}` : `${centerLanes[0]} & ${centerLanes[1]}`;
+  const centerLanesComma = centerLanes.join(', ');
 
   const handleOpenSwapModal = (laneNum: number) => {
     setFromLane(laneNum);
@@ -303,7 +300,7 @@ export const SeedingView: React.FC = () => {
           <div className="flex items-center gap-3 text-xs text-slate-400">
             <div className="flex items-center gap-1.5">
               <span className="w-2.5 h-2.5 rounded-full bg-sky-500"></span>
-              <span>Lintasan Utama ({centerLanes[0]} &amp; {centerLanes[1]})</span>
+              <span>Lintasan Utama ({centerLanesLabel})</span>
             </div>
             <div className="flex items-center gap-1.5">
               <span className="w-2.5 h-2.5 rounded-full bg-slate-700"></span>
@@ -428,7 +425,7 @@ export const SeedingView: React.FC = () => {
         <div className="pt-2 border-t border-slate-800 flex items-start gap-2.5 text-xs text-slate-400">
           <Info className="w-4 h-4 text-sky-400 shrink-0 mt-0.5" />
           <p>
-            <strong>Aturan Seeding ({championship.poolLanes} Lintasan — Prioritas: {laneOrder.join(', ')}):</strong> Peserta dengan <strong>seed time</strong> (tercepat di seri akhir) dan <strong>KU paling tua</strong> menempati lintasan tengah ({centerLanes[0]}, {centerLanes[1]} ke luar), sedangkan peserta <strong>KU termuda (NT)</strong> menempati seri awal dan lintasan luar.
+            <strong>Aturan Seeding ({championship.poolLanes} Lintasan — Prioritas: {laneOrder.join(', ')}):</strong> Peserta dengan <strong>seed time</strong> (tercepat di seri akhir) dan <strong>KU paling tua</strong> menempati lintasan tengah ({centerLanesComma} ke luar), sedangkan peserta <strong>KU termuda (NT)</strong> menempati seri awal dan lintasan luar.
           </p>
         </div>
       </div>

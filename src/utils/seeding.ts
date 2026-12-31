@@ -6,40 +6,109 @@
 import { Athlete, Heat, LaneAllocation, SwimEvent } from '../types/swim';
 import { getCategoryLetter } from './timeUtils';
 
+export const MIN_POOL_LANES = 1;
+export const MAX_POOL_LANES = 12;
+
+export function normalizePoolLanes(poolLanes: number): number {
+  const num = Number.isFinite(poolLanes) ? Math.round(poolLanes) : 8;
+  return Math.min(MAX_POOL_LANES, Math.max(MIN_POOL_LANES, num));
+}
+
+/**
+ * Center (spearhead) lanes for any pool size 1..12:
+ * - Even (e.g., 6 -> [3,4], 8 -> [4,5], 10 -> [5,6], 12 -> [6,7])
+ * - Odd  (e.g., 5 -> [3], 7 -> [4], 9 -> [5], 11 -> [6])
+ */
+export function getCenterLanes(poolLanes: number): number[] {
+  const n = normalizePoolLanes(poolLanes);
+  if (n % 2 === 1) {
+    return [(n + 1) / 2];
+  }
+  const mid = n / 2;
+  return [mid, mid + 1];
+}
+
+/**
+ * Outer wall lanes for any pool size 1..12 (empty when only 1 lane exists).
+ */
+export function getOuterLanes(poolLanes: number): number[] {
+  const n = normalizePoolLanes(poolLanes);
+  if (n <= 1) return [];
+  return [1, n];
+}
+
+/**
+ * Standard center-outward spearhead lane order for any pool size 1..12 (even or odd).
+ * Examples:
+ * - 6  -> [3, 4, 2, 5, 1, 6]
+ * - 8  -> [4, 5, 3, 6, 2, 7, 1, 8]
+ * - 9  -> [5, 4, 6, 3, 7, 2, 8, 1, 9]
+ * - 10 -> [5, 6, 4, 7, 3, 8, 2, 9, 1, 10]
+ * - 12 -> [6, 7, 5, 8, 4, 9, 3, 10, 2, 11, 1, 12]
+ */
+export function getStandardLaneOrder(poolLanes: number): number[] {
+  const n = normalizePoolLanes(poolLanes);
+  const order: number[] = [];
+
+  if (n % 2 === 1) {
+    const center = (n + 1) / 2;
+    order.push(center);
+    for (let offset = 1; center - offset >= 1 || center + offset <= n; offset++) {
+      if (center - offset >= 1) order.push(center - offset);
+      if (center + offset <= n) order.push(center + offset);
+    }
+  } else {
+    const leftCenter = n / 2;
+    for (let offset = 0; leftCenter - offset >= 1 || leftCenter + 1 + offset <= n; offset++) {
+      if (leftCenter - offset >= 1) order.push(leftCenter - offset);
+      if (leftCenter + 1 + offset <= n) order.push(leftCenter + 1 + offset);
+    }
+  }
+
+  return order;
+}
+
 /**
  * Standard lane assignment pattern based on World Aquatics / FINA rules.
- * The fastest swimmer is positioned in the center lane, second fastest to their right/next lane,
- * continuing outward in a spearhead (zig-zag) formation.
- * Supports active lanes filtering and custom lane order.
+ * The fastest swimmer is positioned in the center lane, continuing outward
+ * in a spearhead (zig-zag) formation. Supports even and odd pool counts (1-12),
+ * active lanes filtering, and custom lane order.
  */
 export function getLaneOrder(
   poolLanes: number, 
   activeLanes?: number[], 
   customOrder?: number[]
 ): number[] {
+  const n = normalizePoolLanes(poolLanes);
+  const standardOrder = getStandardLaneOrder(n);
   let baseOrder: number[];
 
   if (customOrder && customOrder.length > 0) {
-    baseOrder = [...customOrder];
-  } else {
-    switch (poolLanes) {
-      case 6:
-        baseOrder = [3, 4, 2, 5, 1, 6];
-        break;
-      case 10:
-        baseOrder = [5, 6, 4, 7, 3, 8, 2, 9, 1, 10];
-        break;
-      case 8:
-      default:
-        baseOrder = [4, 5, 3, 6, 2, 7, 1, 8];
-        break;
+    const seen = new Set<number>();
+    const validCustom: number[] = [];
+    for (const lane of customOrder) {
+      if (Number.isInteger(lane) && lane >= 1 && lane <= n && !seen.has(lane)) {
+        seen.add(lane);
+        validCustom.push(lane);
+      }
     }
+    // Append any missing valid lanes from standard order so no lane is silently dropped
+    for (const lane of standardOrder) {
+      if (!seen.has(lane)) {
+        seen.add(lane);
+        validCustom.push(lane);
+      }
+    }
+    baseOrder = validCustom.length > 0 ? validCustom : standardOrder;
+  } else {
+    baseOrder = standardOrder;
   }
 
   // Filter only active lanes if specified
   if (activeLanes && activeLanes.length > 0) {
-    const activeSet = new Set(activeLanes);
-    return baseOrder.filter(lane => activeSet.has(lane));
+    const activeSet = new Set(activeLanes.filter(lane => Number.isInteger(lane) && lane >= 1 && lane <= n));
+    const filtered = baseOrder.filter(lane => activeSet.has(lane));
+    if (filtered.length > 0) return filtered;
   }
 
   return baseOrder;
@@ -47,9 +116,9 @@ export function getLaneOrder(
 
 /**
  * Standard World Aquatics Lane Rope Colors:
- * Lanes 4 & 5 (or center 2): Yellow
- * Outer Lanes 1 & 8/10/6: Green
- * Other Intermediate Lanes: Blue
+ * Center lane(s): Yellow
+ * Outer wall lanes (1 & N): Green
+ * Intermediate lanes: Blue
  */
 export function getDefaultLaneColor(laneNumber: number, poolLanes: number): {
   name: string;
@@ -58,8 +127,8 @@ export function getDefaultLaneColor(laneNumber: number, poolLanes: number): {
   badgeClass: string;
   hex: string;
 } {
-  const centerLanes = poolLanes === 6 ? [3, 4] : poolLanes === 10 ? [5, 6] : [4, 5];
-  const outerLanes = poolLanes === 6 ? [1, 6] : poolLanes === 10 ? [1, 10] : [1, 8];
+  const centerLanes = getCenterLanes(poolLanes);
+  const outerLanes = getOuterLanes(poolLanes);
 
   if (centerLanes.includes(laneNumber)) {
     return {
@@ -210,7 +279,7 @@ function compareByOldestKUThenName(a: AthleteSeedEntry, b: AthleteSeedEntry): nu
 export function autoSeedEvent(
   event: SwimEvent,
   entries: AthleteSeedEntry[],
-  poolLanes: 6 | 8 | 10 = 8,
+  poolLanes: number = 8,
   activeLanes?: number[],
   customOrder?: number[]
 ): Heat[] {

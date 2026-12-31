@@ -647,7 +647,7 @@ export const IncidentsView: React.FC = () => {
                   <input
                     type="number"
                     min="1"
-                    max={championship.poolLanes || 10}
+                    max={championship.poolLanes || 12}
                     value={formLaneNumber}
                     onChange={e => {
                       const val = parseInt(e.target.value) || 1;
