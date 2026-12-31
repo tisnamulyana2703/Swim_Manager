@@ -2692,36 +2692,28 @@ export const PrintModal: React.FC = () => {
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-6">
                 <div>
                   <span className="text-[10px] uppercase font-bold text-slate-500 block">Technical Delegate</span>
-                  <div className="h-16 flex items-center justify-center italic text-slate-800 text-sm">
-                    {officialMinutes.signedTD ? getSignerName(championship.technicalDelegate) : '(tanda tangan)'}
-                  </div>
+                  <div className="h-16" />
                   <div className="font-bold text-slate-900 underline">{championship.technicalDelegate.split('(')[0]}</div>
                   <div className="text-[10px] text-slate-500">World Aquatics Ref</div>
                 </div>
 
                 <div>
                   <span className="text-[10px] uppercase font-bold text-slate-500 block">Wasit Utama (Referee)</span>
-                  <div className="h-16 flex items-center justify-center italic text-slate-800 text-sm">
-                    {officialMinutes.signedReferee ? getSignerName(championship.referee) : '(tanda tangan)'}
-                  </div>
+                  <div className="h-16" />
                   <div className="font-bold text-slate-900 underline">{championship.referee.split('(')[0]}</div>
                   <div className="text-[10px] text-slate-500">Wasit Nasional</div>
                 </div>
 
                 <div>
                   <span className="text-[10px] uppercase font-bold text-slate-500 block">Ketua Juri Kedatangan</span>
-                  <div className="h-16 flex items-center justify-center italic text-slate-800 text-sm">
-                    {officialMinutes.signedChiefJudge ? getSignerName(championship.chiefJudge) : '(tanda tangan)'}
-                  </div>
+                  <div className="h-16" />
                   <div className="font-bold text-slate-900 underline">{championship.chiefJudge}</div>
                   <div className="text-[10px] text-slate-500">Chief Judge</div>
                 </div>
 
                 <div>
                   <span className="text-[10px] uppercase font-bold text-slate-500 block">Ketua Pencatat Waktu</span>
-                  <div className="h-16 flex items-center justify-center italic text-slate-800 text-sm">
-                    {officialMinutes.signedRecorder ? getSignerName(championship.chiefRecorder) : '(tanda tangan)'}
-                  </div>
+                  <div className="h-16" />
                   <div className="font-bold text-slate-900 underline">{championship.chiefRecorder}</div>
                   <div className="text-[10px] text-slate-500">Chief Recorder</div>
                 </div>
