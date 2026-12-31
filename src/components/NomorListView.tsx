@@ -6,6 +6,7 @@
 import React, { useState, useMemo } from 'react';
 import { useSwimData } from '../context/SwimDataContext';
 import { formatAgeGroupLabel, formatDateToDDMMYYYY, getCategoryLetter } from '../utils/timeUtils';
+import { formatChampionshipPoolSummary } from '../utils/seeding';
 import { 
   Layers, 
   Search, 
@@ -330,7 +331,7 @@ export const NomorListView: React.FC = () => {
               Daftar Peserta per Nomor Lomba
             </span>
             <span className="text-xs text-slate-400 font-mono">
-              {championship.poolLength} Pool · {championship.poolLanes} Lintasan
+              {formatChampionshipPoolSummary(championship)}
             </span>
           </div>
           <h1 className="text-xl font-bold text-slate-900 mt-1">

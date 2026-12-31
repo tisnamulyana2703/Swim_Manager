@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { Athlete, Heat, LaneAllocation, SwimEvent } from '../types/swim';
+import { Athlete, ChampionshipInfo, Heat, LaneAllocation, SwimEvent } from '../types/swim';
 import { getCategoryLetter } from './timeUtils';
 
 export const MIN_POOL_LANES = 1;
@@ -35,6 +35,131 @@ export function getOuterLanes(poolLanes: number): number[] {
   const n = normalizePoolLanes(poolLanes);
   if (n <= 1) return [];
   return [1, n];
+}
+
+export type EventCourseType = '25m' | '50m' | 'DEFAULT';
+
+export interface EventPoolConfig {
+  poolLanes: number;
+  activeLanes: number[];
+  customLaneOrder: number[];
+  laneOrder: number[];
+  centerLanes: number[];
+  outerLanes: number[];
+  courseType: EventCourseType;
+  courseLabel: string;
+  shortLabel: string;
+}
+
+/**
+ * Determine whether an event belongs to the 25m Fun Swimming course.
+ * Events with distance 25m use the 25m lane profile; 50m and longer use the 50m Prestasi profile.
+ */
+export function isFunSwimming25mEvent(eventOrDistance?: Pick<SwimEvent, 'distance'> | number | null): boolean {
+  const distance = typeof eventOrDistance === 'number' ? eventOrDistance : eventOrDistance?.distance;
+  return distance === 25;
+}
+
+/**
+ * Single source of truth for resolving pool lane configuration for any given event.
+ * When `championship.useDualPoolLanes` is enabled:
+ * - 25m events (Fun Swimming) use poolLanes25m / activeLanes25m / customLaneOrder25m
+ * - >=50m events (Prestasi) use poolLanes50m / activeLanes50m / customLaneOrder50m
+ * Otherwise falls back cleanly to the single pool configuration.
+ */
+export function resolvePoolConfigForEvent(
+  championship: Pick<
+    ChampionshipInfo,
+    | 'poolLength'
+    | 'poolLanes'
+    | 'activeLanes'
+    | 'customLaneOrder'
+    | 'useDualPoolLanes'
+    | 'poolLanes25m'
+    | 'activeLanes25m'
+    | 'customLaneOrder25m'
+    | 'poolLanes50m'
+    | 'activeLanes50m'
+    | 'customLaneOrder50m'
+  >,
+  eventOrDistance?: Pick<SwimEvent, 'distance'> | number | null
+): EventPoolConfig {
+  const buildConfig = (
+    rawLanes: number | undefined,
+    rawActive: number[] | undefined,
+    rawCustomOrder: number[] | undefined,
+    courseType: EventCourseType,
+    courseLabel: string,
+    shortLabel: string
+  ): EventPoolConfig => {
+    const poolLanes = normalizePoolLanes(rawLanes ?? championship.poolLanes ?? 8);
+    const validActive = Array.isArray(rawActive)
+      ? rawActive.filter(l => Number.isInteger(l) && l >= 1 && l <= poolLanes)
+      : [];
+    const activeLanes = validActive.length > 0
+      ? [...new Set(validActive)].sort((a, b) => a - b)
+      : Array.from({ length: poolLanes }, (_, i) => i + 1);
+    const fullOrder = getLaneOrder(poolLanes, undefined, rawCustomOrder);
+    const laneOrder = getLaneOrder(poolLanes, activeLanes, rawCustomOrder);
+    return {
+      poolLanes,
+      activeLanes,
+      customLaneOrder: fullOrder,
+      laneOrder,
+      centerLanes: getCenterLanes(poolLanes),
+      outerLanes: getOuterLanes(poolLanes),
+      courseType,
+      courseLabel,
+      shortLabel,
+    };
+  };
+
+  if (championship.useDualPoolLanes) {
+    if (isFunSwimming25mEvent(eventOrDistance)) {
+      return buildConfig(
+        championship.poolLanes25m ?? 9,
+        championship.activeLanes25m,
+        championship.customLaneOrder25m,
+        '25m',
+        '25m Fun Swimming',
+        '25m'
+      );
+    }
+    return buildConfig(
+      championship.poolLanes50m ?? 6,
+      championship.activeLanes50m,
+      championship.customLaneOrder50m,
+      '50m',
+      '50m Prestasi',
+      '50m'
+    );
+  }
+
+  return buildConfig(
+    championship.poolLanes,
+    championship.activeLanes,
+    championship.customLaneOrder,
+    'DEFAULT',
+    `Kolam ${championship.poolLength || '50m'}`,
+    championship.poolLength || '50m'
+  );
+}
+
+/**
+ * Concise human-readable pool/lanes summary for headers, footers, print banners, and spreadsheets.
+ */
+export function formatChampionshipPoolSummary(
+  championship: Pick<
+    ChampionshipInfo,
+    'poolLength' | 'poolLanes' | 'useDualPoolLanes' | 'poolLanes25m' | 'poolLanes50m'
+  >
+): string {
+  if (championship.useDualPoolLanes) {
+    const l25 = normalizePoolLanes(championship.poolLanes25m ?? 9);
+    const l50 = normalizePoolLanes(championship.poolLanes50m ?? 6);
+    return `25m Fun Swimming (${l25} Lintasan) · 50m Prestasi (${l50} Lintasan)`;
+  }
+  return `Kolam ${championship.poolLength} (${normalizePoolLanes(championship.poolLanes)} Lintasan)`;
 }
 
 /**

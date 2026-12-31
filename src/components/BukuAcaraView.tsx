@@ -7,6 +7,7 @@ import React, { useState, useMemo } from 'react';
 import { useSwimData } from '../context/SwimDataContext';
 import { formatAgeGroupLabel, getCategoryLetter, STROKE_LABELS, formatChampionshipDateRange } from '../utils/timeUtils';
 import { LetterheadBanner } from './LetterheadBanner';
+import { formatChampionshipPoolSummary, resolvePoolConfigForEvent } from '../utils/seeding';
 import { 
   BookOpen, 
   Printer, 
@@ -165,7 +166,7 @@ export const BukuAcaraView: React.FC = () => {
             Buku Acara Lomba & Susunan Seri (Start List)
           </h1>
           <p className="text-xs text-slate-500 mt-0.5">
-            Jadwal resmi perlombaan, susunan seri (heats), alokasi lintasan 1–{championship.poolLanes}, profil perenang, dan perangkat pertandingan.
+            Jadwal resmi perlombaan, susunan seri (heats), {championship.useDualPoolLanes ? formatChampionshipPoolSummary(championship) : `alokasi lintasan 1–${championship.poolLanes}`}, profil perenang, dan perangkat pertandingan.
           </p>
         </div>
 
@@ -400,8 +401,7 @@ export const BukuAcaraView: React.FC = () => {
             </div>
             <span>•</span>
             <div className="flex items-center gap-1">
-              <span className="font-semibold">{championship.poolLength} Pool</span>
-              <span>({championship.poolLanes} Lintasan)</span>
+              <span className="font-semibold">{formatChampionshipPoolSummary(championship)}</span>
             </div>
           </div>
         </div>
@@ -444,9 +444,14 @@ export const BukuAcaraView: React.FC = () => {
                       </div>
 
                       <div className="text-left sm:text-right text-[11px] text-slate-300 shrink-0">
-                        <span className="font-mono bg-slate-800 px-2.5 py-1 rounded border border-slate-700 font-semibold">
-                          Sesi {event.session} · {heats.length} Seri
-                        </span>
+                        {(() => {
+                          const evPool = resolvePoolConfigForEvent(championship, event);
+                          return (
+                            <span className="font-mono bg-slate-800 px-2.5 py-1 rounded border border-slate-700 font-semibold">
+                              Sesi {event.session} · {heats.length} Seri{championship.useDualPoolLanes ? ` · ${evPool.shortLabel} (${evPool.poolLanes}L)` : ''}
+                            </span>
+                          );
+                        })()}
                         {event.meetRecord && (
                           <div className="text-[10px] text-amber-300 mt-1 font-mono">
                             Rekor: {event.meetRecord.time} ({event.meetRecord.holder})

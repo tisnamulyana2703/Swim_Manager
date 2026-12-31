@@ -7,9 +7,11 @@ import React, { useState } from 'react';
 import { useSwimData } from '../context/SwimDataContext';
 import { ChampionshipInfo, CustomAgeGroupConfig, LaneDetailConfig, LaneSeedingMode, StrokeConfig } from '../types/swim';
 import {
+  formatChampionshipPoolSummary,
   getCenterLanes,
   getDefaultLaneColor,
   getLaneOrder,
+  isFunSwimming25mEvent,
   MAX_POOL_LANES,
   MIN_POOL_LANES,
   normalizePoolLanes,
@@ -236,6 +238,8 @@ export const SettingsView: React.FC = () => {
   });
 
   const [activeSubTab, setActiveSubTab] = useState<'info' | 'pool' | 'officials' | 'timing' | 'categories'>('info');
+  const [activeCourseEditor, setActiveCourseEditor] = useState<'25m' | '50m'>('25m');
+  const [confirmReSeedAll, setConfirmReSeedAll] = useState(false);
   const [saveSuccess, setSaveSuccess] = useState(false);
   const [saveMessage, setSaveMessage] = useState('');
   const [logoErrorLeft, setLogoErrorLeft] = useState('');
@@ -362,11 +366,36 @@ export const SettingsView: React.FC = () => {
     setTimeout(() => setSaveSuccess(false), 3000);
   };
 
-  const poolLanes = normalizePoolLanes(formData.poolLanes || 8);
-  const activeLanes = (formData.activeLanes || Array.from({ length: poolLanes }, (_, i) => i + 1))
-    .filter(l => l >= 1 && l <= poolLanes);
+  const isDualPoolMode = Boolean(formData.useDualPoolLanes);
+  const events25mCount = events.filter(ev => isFunSwimming25mEvent(ev)).length;
+  const events50mCount = events.length - events25mCount;
+
+  const lanes25m = normalizePoolLanes(formData.poolLanes25m ?? 9);
+  const lanes50m = normalizePoolLanes(formData.poolLanes50m ?? 6);
+  const active25m = (formData.activeLanes25m && formData.activeLanes25m.length > 0
+    ? formData.activeLanes25m
+    : Array.from({ length: lanes25m }, (_, i) => i + 1)
+  ).filter(l => l >= 1 && l <= lanes25m);
+  const active50m = (formData.activeLanes50m && formData.activeLanes50m.length > 0
+    ? formData.activeLanes50m
+    : Array.from({ length: lanes50m }, (_, i) => i + 1)
+  ).filter(l => l >= 1 && l <= lanes50m);
+  const order25m = getLaneOrder(lanes25m, active25m.length > 0 ? active25m : undefined, formData.customLaneOrder25m);
+  const order50m = getLaneOrder(lanes50m, active50m.length > 0 ? active50m : undefined, formData.customLaneOrder50m);
+
+  // Active editor profile (single pool OR selected course when dual mode is enabled)
+  const poolLanes = isDualPoolMode
+    ? (activeCourseEditor === '25m' ? lanes25m : lanes50m)
+    : normalizePoolLanes(formData.poolLanes || 8);
+  const rawEditorActive = isDualPoolMode
+    ? (activeCourseEditor === '25m' ? active25m : active50m)
+    : (formData.activeLanes || Array.from({ length: poolLanes }, (_, i) => i + 1));
+  const activeLanes = rawEditorActive.filter(l => l >= 1 && l <= poolLanes);
   const effectiveActiveLanes = activeLanes.length > 0 ? activeLanes : Array.from({ length: poolLanes }, (_, i) => i + 1);
-  const currentLaneOrder = getLaneOrder(poolLanes, effectiveActiveLanes, formData.customLaneOrder);
+  const editorCustomOrder = isDualPoolMode
+    ? (activeCourseEditor === '25m' ? formData.customLaneOrder25m : formData.customLaneOrder50m)
+    : formData.customLaneOrder;
+  const currentLaneOrder = getLaneOrder(poolLanes, effectiveActiveLanes, editorCustomOrder);
   const centerLanes = getCenterLanes(poolLanes);
   const centerLanesLabel = centerLanes.map(l => `L${l}`).join('/');
 
@@ -390,7 +419,58 @@ export const SettingsView: React.FC = () => {
     }));
   };
 
-  // Change pool lane count (1..12, even or odd)
+  // Enable / disable dual-course mode (25m Fun Swimming vs 50m Prestasi)
+  const handleToggleDualPoolMode = (enabled: boolean) => {
+    setFormData(prev => {
+      if (!enabled) {
+        return { ...prev, useDualPoolLanes: false };
+      }
+      const next25 = normalizePoolLanes(prev.poolLanes25m ?? 9);
+      const next50 = normalizePoolLanes(prev.poolLanes50m ?? 6);
+      return {
+        ...prev,
+        useDualPoolLanes: true,
+        poolLanes25m: next25,
+        activeLanes25m:
+          prev.activeLanes25m && prev.activeLanes25m.length > 0
+            ? prev.activeLanes25m.filter(l => l >= 1 && l <= next25)
+            : Array.from({ length: next25 }, (_, i) => i + 1),
+        customLaneOrder25m: getLaneOrder(next25),
+        poolLanes50m: next50,
+        activeLanes50m:
+          prev.activeLanes50m && prev.activeLanes50m.length > 0
+            ? prev.activeLanes50m.filter(l => l >= 1 && l <= next50)
+            : Array.from({ length: next50 }, (_, i) => i + 1),
+        customLaneOrder50m: getLaneOrder(next50),
+      };
+    });
+  };
+
+  // Change lane count for a specific course (25m Fun Swimming or 50m Prestasi)
+  const handleCoursePoolLanesChange = (course: '25m' | '50m', rawLanes: number) => {
+    const newLanes = normalizePoolLanes(rawLanes);
+    const allLanes = Array.from({ length: newLanes }, (_, i) => i + 1);
+    const standardOrder = getLaneOrder(newLanes);
+
+    setFormData(prev => {
+      if (course === '25m') {
+        return {
+          ...prev,
+          poolLanes25m: newLanes,
+          activeLanes25m: allLanes,
+          customLaneOrder25m: standardOrder,
+        };
+      }
+      return {
+        ...prev,
+        poolLanes50m: newLanes,
+        activeLanes50m: allLanes,
+        customLaneOrder50m: standardOrder,
+      };
+    });
+  };
+
+  // Change pool lane count (1..12, even or odd) in single-pool mode
   const handlePoolLanesChange = (rawLanes: number) => {
     const newLanes = normalizePoolLanes(rawLanes);
     const allLanes = Array.from({ length: newLanes }, (_, i) => i + 1);
@@ -405,9 +485,31 @@ export const SettingsView: React.FC = () => {
     }));
   };
 
-  // Toggle single lane active / inactive
+  // Toggle single lane active / inactive (for current course or single pool)
   const toggleLaneActive = (laneNum: number) => {
     setFormData(prev => {
+      if (prev.useDualPoolLanes) {
+        const is25 = activeCourseEditor === '25m';
+        const total = normalizePoolLanes(is25 ? (prev.poolLanes25m ?? 9) : (prev.poolLanes50m ?? 6));
+        const minActive = total <= 1 ? 1 : 2;
+        const currentRaw = is25 ? prev.activeLanes25m : prev.activeLanes50m;
+        const current = (currentRaw && currentRaw.length > 0
+          ? currentRaw
+          : Array.from({ length: total }, (_, i) => i + 1)
+        ).filter(l => l >= 1 && l <= total);
+        const exists = current.includes(laneNum);
+        let updated: number[];
+        if (exists) {
+          if (current.length <= minActive) return prev;
+          updated = current.filter(l => l !== laneNum);
+        } else {
+          updated = [...current, laneNum].sort((a, b) => a - b);
+        }
+        return is25
+          ? { ...prev, activeLanes25m: updated }
+          : { ...prev, activeLanes50m: updated };
+      }
+
       const total = normalizePoolLanes(prev.poolLanes || 8);
       const minActive = total <= 1 ? 1 : 2;
       const current = (prev.activeLanes || Array.from({ length: total }, (_, i) => i + 1))
@@ -428,7 +530,7 @@ export const SettingsView: React.FC = () => {
 
   // Quick Presets for Active & Buffer Lanes
   const handleSetPresetBuffer = (presetType: 'all' | 'buffer_outer' | 'center_only') => {
-    const count = normalizePoolLanes(formData.poolLanes);
+    const count = poolLanes;
     let newActive: number[] = [];
 
     if (presetType === 'all') {
@@ -444,10 +546,17 @@ export const SettingsView: React.FC = () => {
       newActive = getCenterPresetLanes(count);
     }
 
-    setFormData(prev => ({
-      ...prev,
-      activeLanes: newActive,
-    }));
+    setFormData(prev => {
+      if (prev.useDualPoolLanes) {
+        return activeCourseEditor === '25m'
+          ? { ...prev, activeLanes25m: newActive }
+          : { ...prev, activeLanes50m: newActive };
+      }
+      return {
+        ...prev,
+        activeLanes: newActive,
+      };
+    });
   };
 
   // Update specific lane detail (timekeeper name, touchpad status, backup watches)
@@ -509,15 +618,22 @@ export const SettingsView: React.FC = () => {
 
   // Save and immediately re-seed all events with new lane configuration
   const handleSaveAndReSeedAll = () => {
-    if (confirm('Simpan pengaturan lintasan dan jalankan ulang auto-seeding untuk SEMUA nomor perlombaan? (Susunan heat dan lintasan perenang akan disesuaikan otomatis)')) {
-      updateChampionship(formData);
-      setTimeout(() => {
-        runAutoSeedingForAllEvents();
-        setSaveMessage('Pengaturan disimpan & Auto-Seeding berhasil dijalankan ulang untuk seluruh nomor lomba!');
-        setSaveSuccess(true);
-        setTimeout(() => setSaveSuccess(false), 4000);
-      }, 100);
-    }
+    setConfirmReSeedAll(true);
+  };
+
+  const executeSaveAndReSeedAll = () => {
+    setConfirmReSeedAll(false);
+    updateChampionship(formData);
+    setTimeout(() => {
+      runAutoSeedingForAllEvents();
+      setSaveMessage(
+        formData.useDualPoolLanes
+          ? `Pengaturan dual lintasan disimpan (25m: ${normalizePoolLanes(formData.poolLanes25m ?? 9)}L, 50m: ${normalizePoolLanes(formData.poolLanes50m ?? 6)}L) & Auto-Seeding berhasil dijalankan ulang!`
+          : 'Pengaturan disimpan & Auto-Seeding berhasil dijalankan ulang untuk seluruh nomor lomba!'
+      );
+      setSaveSuccess(true);
+      setTimeout(() => setSaveSuccess(false), 4500);
+    }, 100);
   };
 
   return (
@@ -1050,7 +1166,7 @@ export const SettingsView: React.FC = () => {
                           {formData.name || 'NAMA KEJUARAAN RENANG'}
                         </div>
                         <div className="text-[11px] text-slate-600">
-                          {formData.venue || 'Lokasi Kolam'} · Kolam {formData.poolLength} ({formData.poolLanes} Lintasan)
+                          {formData.venue || 'Lokasi Kolam'} · {formatChampionshipPoolSummary(formData)}
                         </div>
                       </div>
                     </LetterheadBanner>
@@ -1085,14 +1201,300 @@ export const SettingsView: React.FC = () => {
                 </button>
               </div>
 
+              {/* Inline Confirm Banner for Save & Re-Seed All */}
+              {confirmReSeedAll && (
+                <div className="bg-amber-50 border border-amber-300 rounded-xl p-4 flex flex-wrap items-center justify-between gap-3 text-xs text-amber-950">
+                  <div className="flex items-start gap-2">
+                    <Info className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                    <div>
+                      <p className="font-bold">
+                        Simpan pengaturan lintasan dan generate ulang seeding untuk semua nomor lomba?
+                      </p>
+                      <p className="text-[11px] text-amber-800 mt-0.5">
+                        {isDualPoolMode
+                          ? `Nomor 25m Fun Swimming akan disusun ke ${lanes25m} lintasan, dan nomor 50m+ Prestasi ke ${lanes50m} lintasan. Nomor yang sudah selesai tetap dilewati.`
+                          : `Seluruh nomor lomba yang belum selesai akan disusun ke ${poolLanes} lintasan sesuai pengaturan terbaru.`}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={executeSaveAndReSeedAll}
+                      className="px-3 py-1.5 rounded-lg bg-sky-700 hover:bg-sky-800 text-white font-bold cursor-pointer transition-colors"
+                    >
+                      Ya, Simpan &amp; Re-Seed
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setConfirmReSeedAll(false)}
+                      className="px-3 py-1.5 rounded-lg bg-white border border-amber-300 hover:bg-amber-100 text-amber-900 font-semibold cursor-pointer transition-colors"
+                    >
+                      Batal
+                    </button>
+                  </div>
+                </div>
+              )}
+
               {/* 1. Dimensi Kolam & Jumlah Lintasan */}
-              <div className="space-y-3">
+              <div className="space-y-4">
                 <span className="block text-xs font-bold text-slate-900 uppercase tracking-wider flex items-center gap-1.5">
                   <Layers className="w-4 h-4 text-sky-600" />
                   <span>1. Dimensi Kolam & Kapasitas Lintasan</span>
                 </span>
 
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                {/* Dual-Course Mode Toggle Card (25m Fun Swimming vs 50m Prestasi) */}
+                <div className={`p-4 rounded-2xl border transition-all ${
+                  isDualPoolMode
+                    ? 'border-emerald-400 bg-emerald-50/50 shadow-2xs'
+                    : 'border-slate-200 bg-white'
+                }`}>
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div className="space-y-0.5">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-xs font-extrabold text-slate-900">
+                          Skema 2 Jumlah Lintasan Berbeda (25m Fun Swimming &amp; 50m Prestasi)
+                        </span>
+                        {isDualPoolMode && (
+                          <span className="text-[10px] font-bold bg-emerald-600 text-white px-2 py-0.5 rounded-md">
+                            AKTIF
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-[11px] text-slate-600">
+                        Aktifkan bila nomor lomba <strong>25 m (Fun Swimming)</strong> dan <strong>50 m+ (Prestasi)</strong> memakai jumlah lintasan kolam yang berbeda dalam satu kejuaraan.
+                      </p>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => handleToggleDualPoolMode(!isDualPoolMode)}
+                      className={`px-3.5 py-2 rounded-xl text-xs font-bold border transition-all cursor-pointer shrink-0 ${
+                        isDualPoolMode
+                          ? 'bg-emerald-600 hover:bg-emerald-700 text-white border-emerald-600'
+                          : 'bg-slate-900 hover:bg-slate-800 text-white border-slate-900'
+                      }`}
+                    >
+                      {isDualPoolMode ? 'Matikan Mode Dual' : 'Aktifkan Mode Dual (25m & 50m)'}
+                    </button>
+                  </div>
+
+                  {isDualPoolMode && (
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mt-4 pt-4 border-t border-emerald-200/80">
+                      {/* Course Card A: 25m Fun Swimming */}
+                      <div
+                        onClick={() => setActiveCourseEditor('25m')}
+                        className={`p-4 rounded-xl border-2 transition-all cursor-pointer space-y-2.5 bg-white ${
+                          activeCourseEditor === '25m'
+                            ? 'border-emerald-500 ring-1 ring-emerald-500/30 shadow-xs'
+                            : 'border-slate-200 hover:border-emerald-300'
+                        }`}
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div>
+                            <div className="flex items-center gap-2">
+                              <span className="text-xs font-black text-emerald-900 uppercase">
+                                Nomor 25 m — Fun Swimming
+                              </span>
+                              <span className="text-[10px] font-semibold bg-emerald-100 text-emerald-800 px-1.5 py-0.5 rounded">
+                                {events25mCount} nomor
+                              </span>
+                            </div>
+                            <p className="text-[10.5px] text-slate-500 mt-0.5">
+                              Otomatis dipakai semua nomor jarak 25 meter
+                            </p>
+                          </div>
+                          <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 rounded-md shrink-0">
+                            {lanes25m % 2 === 0 ? 'Genap' : 'Ganjil'}
+                          </span>
+                        </div>
+
+                        <div className="grid grid-cols-5 gap-1.5">
+                          {[6, 8, 9, 10, 12].map(lanes => (
+                            <button
+                              key={`25m-${lanes}`}
+                              type="button"
+                              onClick={e => {
+                                e.stopPropagation();
+                                setActiveCourseEditor('25m');
+                                handleCoursePoolLanesChange('25m', lanes);
+                              }}
+                              className={`py-2 px-1 rounded-lg border text-center transition-all cursor-pointer ${
+                                lanes25m === lanes
+                                  ? 'border-emerald-500 bg-emerald-50 text-emerald-950 font-bold shadow-2xs'
+                                  : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+                              }`}
+                            >
+                              <div className="text-sm font-extrabold font-mono leading-none">{lanes}</div>
+                              <div className="text-[9px] text-slate-500 mt-1">Lintasan</div>
+                            </button>
+                          ))}
+                        </div>
+
+                        <div className="flex items-center justify-between gap-2 pt-0.5">
+                          <span className="text-[10.5px] font-medium text-slate-600">
+                            Kustom ({MIN_POOL_LANES}–{MAX_POOL_LANES}):
+                          </span>
+                          <div
+                            className="inline-flex items-center rounded-lg border border-slate-300 bg-white overflow-hidden shadow-2xs"
+                            onClick={e => e.stopPropagation()}
+                          >
+                            <button
+                              type="button"
+                              disabled={lanes25m <= MIN_POOL_LANES}
+                              onClick={() => {
+                                setActiveCourseEditor('25m');
+                                handleCoursePoolLanesChange('25m', lanes25m - 1);
+                              }}
+                              className="w-7 h-7 flex items-center justify-center text-sm font-bold text-slate-700 hover:bg-slate-100 disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer"
+                              aria-label="Kurangi lintasan 25m"
+                            >
+                              −
+                            </button>
+                            <input
+                              type="number"
+                              min={MIN_POOL_LANES}
+                              max={MAX_POOL_LANES}
+                              step={1}
+                              value={lanes25m}
+                              onChange={e => {
+                                const parsed = parseInt(e.target.value, 10);
+                                if (!Number.isNaN(parsed)) {
+                                  setActiveCourseEditor('25m');
+                                  handleCoursePoolLanesChange('25m', parsed);
+                                }
+                              }}
+                              className="w-10 h-7 text-center font-mono font-extrabold text-xs text-slate-900 border-x border-slate-200 focus:outline-hidden focus:bg-emerald-50"
+                            />
+                            <button
+                              type="button"
+                              disabled={lanes25m >= MAX_POOL_LANES}
+                              onClick={() => {
+                                setActiveCourseEditor('25m');
+                                handleCoursePoolLanesChange('25m', lanes25m + 1);
+                              }}
+                              className="w-7 h-7 flex items-center justify-center text-sm font-bold text-slate-700 hover:bg-slate-100 disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer"
+                              aria-label="Tambah lintasan 25m"
+                            >
+                              +
+                            </button>
+                          </div>
+                        </div>
+
+                        <div className="text-[10.5px] font-mono text-emerald-900 bg-emerald-50/70 border border-emerald-200/70 rounded-lg px-2.5 py-1.5">
+                          Prioritas Seeding: <strong>{order25m.join(', ')}</strong> ({active25m.length}/{lanes25m} aktif)
+                        </div>
+                      </div>
+
+                      {/* Course Card B: 50m+ Prestasi */}
+                      <div
+                        onClick={() => setActiveCourseEditor('50m')}
+                        className={`p-4 rounded-xl border-2 transition-all cursor-pointer space-y-2.5 bg-white ${
+                          activeCourseEditor === '50m'
+                            ? 'border-indigo-500 ring-1 ring-indigo-500/30 shadow-xs'
+                            : 'border-slate-200 hover:border-indigo-300'
+                        }`}
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div>
+                            <div className="flex items-center gap-2">
+                              <span className="text-xs font-black text-indigo-900 uppercase">
+                                Nomor 50 m+ — Prestasi
+                              </span>
+                              <span className="text-[10px] font-semibold bg-indigo-100 text-indigo-800 px-1.5 py-0.5 rounded">
+                                {events50mCount} nomor
+                              </span>
+                            </div>
+                            <p className="text-[10.5px] text-slate-500 mt-0.5">
+                              Otomatis dipakai nomor 50m, 100m, 200m, dst.
+                            </p>
+                          </div>
+                          <span className="text-[10px] font-bold text-indigo-700 bg-indigo-50 border border-indigo-200 px-1.5 py-0.5 rounded-md shrink-0">
+                            {lanes50m % 2 === 0 ? 'Genap' : 'Ganjil'}
+                          </span>
+                        </div>
+
+                        <div className="grid grid-cols-5 gap-1.5">
+                          {[6, 8, 9, 10, 12].map(lanes => (
+                            <button
+                              key={`50m-${lanes}`}
+                              type="button"
+                              onClick={e => {
+                                e.stopPropagation();
+                                setActiveCourseEditor('50m');
+                                handleCoursePoolLanesChange('50m', lanes);
+                              }}
+                              className={`py-2 px-1 rounded-lg border text-center transition-all cursor-pointer ${
+                                lanes50m === lanes
+                                  ? 'border-indigo-500 bg-indigo-50 text-indigo-950 font-bold shadow-2xs'
+                                  : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+                              }`}
+                            >
+                              <div className="text-sm font-extrabold font-mono leading-none">{lanes}</div>
+                              <div className="text-[9px] text-slate-500 mt-1">Lintasan</div>
+                            </button>
+                          ))}
+                        </div>
+
+                        <div className="flex items-center justify-between gap-2 pt-0.5">
+                          <span className="text-[10.5px] font-medium text-slate-600">
+                            Kustom ({MIN_POOL_LANES}–{MAX_POOL_LANES}):
+                          </span>
+                          <div
+                            className="inline-flex items-center rounded-lg border border-slate-300 bg-white overflow-hidden shadow-2xs"
+                            onClick={e => e.stopPropagation()}
+                          >
+                            <button
+                              type="button"
+                              disabled={lanes50m <= MIN_POOL_LANES}
+                              onClick={() => {
+                                setActiveCourseEditor('50m');
+                                handleCoursePoolLanesChange('50m', lanes50m - 1);
+                              }}
+                              className="w-7 h-7 flex items-center justify-center text-sm font-bold text-slate-700 hover:bg-slate-100 disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer"
+                              aria-label="Kurangi lintasan 50m"
+                            >
+                              −
+                            </button>
+                            <input
+                              type="number"
+                              min={MIN_POOL_LANES}
+                              max={MAX_POOL_LANES}
+                              step={1}
+                              value={lanes50m}
+                              onChange={e => {
+                                const parsed = parseInt(e.target.value, 10);
+                                if (!Number.isNaN(parsed)) {
+                                  setActiveCourseEditor('50m');
+                                  handleCoursePoolLanesChange('50m', parsed);
+                                }
+                              }}
+                              className="w-10 h-7 text-center font-mono font-extrabold text-xs text-slate-900 border-x border-slate-200 focus:outline-hidden focus:bg-indigo-50"
+                            />
+                            <button
+                              type="button"
+                              disabled={lanes50m >= MAX_POOL_LANES}
+                              onClick={() => {
+                                setActiveCourseEditor('50m');
+                                handleCoursePoolLanesChange('50m', lanes50m + 1);
+                              }}
+                              className="w-7 h-7 flex items-center justify-center text-sm font-bold text-slate-700 hover:bg-slate-100 disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer"
+                              aria-label="Tambah lintasan 50m"
+                            >
+                              +
+                            </button>
+                          </div>
+                        </div>
+
+                        <div className="text-[10.5px] font-mono text-indigo-900 bg-indigo-50/70 border border-indigo-200/70 rounded-lg px-2.5 py-1.5">
+                          Prioritas Seeding: <strong>{order50m.join(', ')}</strong> ({active50m.length}/{lanes50m} aktif)
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                <div className={`grid grid-cols-1 gap-4 ${isDualPoolMode ? 'sm:grid-cols-2' : 'sm:grid-cols-3'}`}>
                   {/* Panjang Kolam */}
                   <div className="p-4 rounded-xl border border-slate-200 bg-slate-50/50 space-y-2">
                     <span className="block text-[11px] font-bold text-slate-700 uppercase">
@@ -1127,7 +1529,8 @@ export const SettingsView: React.FC = () => {
                     </div>
                   </div>
 
-                  {/* Jumlah Lintasan Fisik Kolam */}
+                  {/* Jumlah Lintasan Fisik Kolam (Mode Tunggal) */}
+                  {!isDualPoolMode && (
                   <div className="p-4 rounded-xl border border-slate-200 bg-slate-50/50 space-y-2.5">
                     <div className="flex items-center justify-between gap-2">
                       <span className="block text-[11px] font-bold text-slate-700 uppercase">
@@ -1196,6 +1599,7 @@ export const SettingsView: React.FC = () => {
                       </div>
                     </div>
                   </div>
+                  )}
 
                   {/* Lebar Lintasan & Kedalaman */}
                   <div className="p-4 rounded-xl border border-slate-200 bg-slate-50/50 space-y-2">
@@ -1233,12 +1637,45 @@ export const SettingsView: React.FC = () => {
                 </div>
               </div>
 
+              {/* Active Course Switcher Banner when Dual Mode is enabled */}
+              {isDualPoolMode && (
+                <div className="flex flex-wrap items-center justify-between gap-3 p-3 rounded-xl bg-slate-900 text-white">
+                  <span className="text-xs font-bold">
+                    Sedang mengatur lintasan aktif &amp; visualisasi untuk:
+                  </span>
+                  <div className="flex items-center gap-1.5 bg-slate-800 p-1 rounded-lg">
+                    <button
+                      type="button"
+                      onClick={() => setActiveCourseEditor('25m')}
+                      className={`px-3 py-1.5 rounded-md text-xs font-bold transition-colors cursor-pointer ${
+                        activeCourseEditor === '25m'
+                          ? 'bg-emerald-500 text-white'
+                          : 'text-slate-300 hover:bg-slate-700'
+                      }`}
+                    >
+                      25m Fun Swimming ({lanes25m}L)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setActiveCourseEditor('50m')}
+                      className={`px-3 py-1.5 rounded-md text-xs font-bold transition-colors cursor-pointer ${
+                        activeCourseEditor === '50m'
+                          ? 'bg-indigo-500 text-white'
+                          : 'text-slate-300 hover:bg-slate-700'
+                      }`}
+                    >
+                      50m Prestasi ({lanes50m}L)
+                    </button>
+                  </div>
+                </div>
+              )}
+
               {/* 2. Pengaturan Lintasan Aktif & Penyangga Gelombang (Buffer Lanes) */}
               <div className="space-y-3 p-5 rounded-2xl border border-slate-200 bg-slate-50/60">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <div>
                     <span className="text-xs font-bold text-slate-900 uppercase tracking-wider block">
-                      2. Lintasan yang Digunakan untuk Pertandingan ({activeLanes.length} dari {poolLanes} Aktif)
+                      2. Lintasan yang Digunakan untuk Pertandingan{isDualPoolMode ? ` — ${activeCourseEditor === '25m' ? '25m Fun Swimming' : '50m Prestasi'}` : ''} ({activeLanes.length} dari {poolLanes} Aktif)
                     </span>
                     <span className="text-[11px] text-slate-500">
                       Klik pada lintasan untuk mengaktifkan atau menonaktifkan. Lintasan non-aktif akan otomatis dikosongkan saat auto-seeding.
@@ -2294,7 +2731,7 @@ export const SettingsView: React.FC = () => {
             {formData.name || 'NAMA PERLOMBAAN RENANG'}
           </h2>
           <div className="text-xs text-slate-600 font-medium">
-            {formData.venue || 'Nama Venue / Kolam Renang'} · Kolam {formData.poolLength} ({formData.poolLanes} Lintasan, {activeLanes.length} Aktif) · {formData.startDate} s/d {formData.endDate}
+            {formData.venue || 'Nama Venue / Kolam Renang'} · {formatChampionshipPoolSummary(formData)} · {formData.startDate} s/d {formData.endDate}
           </div>
           {formData.timingBrand && (
             <div className="text-[10px] text-sky-700 pt-1 font-mono font-semibold">

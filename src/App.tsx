@@ -20,6 +20,7 @@ import { BukuAcaraView } from './components/BukuAcaraView';
 import { IncidentsView } from './components/IncidentsView';
 import { SpreadsheetSyncView } from './components/SpreadsheetSyncView';
 import { PrintModal } from './components/PrintModal';
+import { formatChampionshipPoolSummary } from './utils/seeding';
 
 const MainContent: React.FC = () => {
   const { activeTab, championship } = useSwimData();
@@ -119,7 +120,7 @@ const MainContent: React.FC = () => {
             <span>Standar World Aquatics &amp; PB Akuatik Indonesia</span>
           </div>
           <div className="text-center sm:text-right text-slate-400">
-            {championship.venue} · {championship.poolLength} Pool ({championship.poolLanes} Lintasan)
+            {championship.venue} · {formatChampionshipPoolSummary(championship)}
           </div>
         </div>
       </footer>

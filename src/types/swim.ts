@@ -219,6 +219,14 @@ export interface ChampionshipInfo {
   laneSeedingMode?: LaneSeedingMode;
   customLaneOrder?: number[];
   laneDetails?: Record<number, LaneDetailConfig>;
+  // Skema Dual Lintasan (25m Fun Swimming vs 50m Prestasi)
+  useDualPoolLanes?: boolean;
+  poolLanes25m?: number;
+  activeLanes25m?: number[];
+  customLaneOrder25m?: number[];
+  poolLanes50m?: number;
+  activeLanes50m?: number[];
+  customLaneOrder50m?: number[];
   officialMinutesNumber: string;
   officialNotes: string;
   letterheadLogoLeft?: string;

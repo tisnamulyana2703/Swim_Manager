@@ -7,6 +7,7 @@ import React, { useState, useMemo } from 'react';
 import { useSwimData } from '../context/SwimDataContext';
 import { IncidentReport, IncidentCategory, IncidentStatus } from '../types/swim';
 import { LetterheadBanner } from './LetterheadBanner';
+import { resolvePoolConfigForEvent } from '../utils/seeding';
 import { 
   AlertTriangle, 
   Plus, 
@@ -642,12 +643,12 @@ export const IncidentsView: React.FC = () => {
 
                 <div>
                   <label className="block font-semibold text-slate-700 mb-1">
-                    Nomor Lintasan (Lane)
+                    Nomor Lintasan (1–{resolvePoolConfigForEvent(championship, events.find(ev => ev.id === formEventId)).poolLanes})
                   </label>
                   <input
                     type="number"
                     min="1"
-                    max={championship.poolLanes || 12}
+                    max={resolvePoolConfigForEvent(championship, events.find(ev => ev.id === formEventId)).poolLanes}
                     value={formLaneNumber}
                     onChange={e => {
                       const val = parseInt(e.target.value) || 1;

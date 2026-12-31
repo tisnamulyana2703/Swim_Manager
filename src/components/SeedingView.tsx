@@ -5,7 +5,7 @@
 
 import React, { useState } from 'react';
 import { useSwimData } from '../context/SwimDataContext';
-import { getCenterLanes, getLaneOrder, getDefaultLaneColor } from '../utils/seeding';
+import { getDefaultLaneColor, resolvePoolConfigForEvent } from '../utils/seeding';
 import { formatAgeGroupLabel } from '../utils/timeUtils';
 import { 
   Sliders, 
@@ -56,19 +56,23 @@ export const SeedingView: React.FC = () => {
 
   const currentHeat = currentEvent.heats.find(h => h.heatNumber === selectedHeatNumber) || currentEvent.heats[0];
   const totalHeats = currentEvent.heats.length;
-  const laneOrder = getLaneOrder(
-    championship.poolLanes,
-    championship.activeLanes,
-    championship.customLaneOrder
-  );
-  const centerLanes = getCenterLanes(championship.poolLanes);
+  const eventPool = resolvePoolConfigForEvent(championship, currentEvent);
+  const poolLanes = eventPool.poolLanes;
+  const activeLaneSet = new Set(eventPool.activeLanes);
+  const laneOrder = eventPool.laneOrder;
+  const centerLanes = eventPool.centerLanes;
   const centerLanesLabel = centerLanes.length === 1 ? `${centerLanes[0]}` : `${centerLanes[0]} & ${centerLanes[1]}`;
   const centerLanesComma = centerLanes.join(', ');
+  const overflowLanes = currentEvent.heats.flatMap(h =>
+    h.lanes
+      .filter(l => l.laneNumber > poolLanes)
+      .map(l => `S${h.heatNumber}/L${l.laneNumber}`)
+  );
 
   const handleOpenSwapModal = (laneNum: number) => {
     setFromLane(laneNum);
     setToHeat(selectedHeatNumber);
-    setToLane(laneNum === championship.poolLanes ? 1 : laneNum + 1);
+    setToLane(laneNum >= poolLanes ? 1 : laneNum + 1);
     setShowOverrideModal(true);
   };
 
@@ -236,7 +240,18 @@ export const SeedingView: React.FC = () => {
             #{currentEvent.eventNumber}
           </div>
           <div>
-            <h2 className="text-sm font-bold text-slate-900">{currentEvent.title}</h2>
+            <h2 className="text-sm font-bold text-slate-900 flex flex-wrap items-center gap-2">
+              <span>{currentEvent.title}</span>
+              {championship.useDualPoolLanes && (
+                <span className={`text-[10.5px] font-bold px-2 py-0.5 rounded-md border ${
+                  eventPool.courseType === '25m'
+                    ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                    : 'bg-indigo-50 text-indigo-800 border-indigo-200'
+                }`}>
+                  {eventPool.courseLabel} · {poolLanes} Lintasan
+                </span>
+              )}
+            </h2>
             <div className="flex items-center gap-2 text-xs text-slate-500 mt-0.5">
               <span>Sesi {currentEvent.session}</span>
               <span aria-hidden="true">·</span>
@@ -285,15 +300,43 @@ export const SeedingView: React.FC = () => {
         )}
       </div>
 
+      {/* Overflow Guard Banner when previous seeding exceeds current course lane count */}
+      {overflowLanes.length > 0 && (
+        <div className="bg-amber-50 border border-amber-300 rounded-xl px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs text-amber-950">
+          <div className="flex items-start gap-2">
+            <Info className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+            <div>
+              <p className="font-bold">
+                Ada peserta berada di luar batas {poolLanes} lintasan ({overflowLanes.slice(0, 6).join(', ')}{overflowLanes.length > 6 ? `, +${overflowLanes.length - 6} lainnya` : ''}).
+              </p>
+              <p className="text-[11px] text-amber-800 mt-0.5">
+                Nomor ini termasuk kategori <strong>{eventPool.courseLabel} ({poolLanes} lintasan)</strong>. Generate ulang seeding agar seluruh peserta tertata rapi sesuai kapasitas kolam.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              runAutoSeedingForEvent(currentEvent.id);
+              setSelectedHeatNumber(1);
+              setSeedNotice(`Seeding ulang selesai untuk #${currentEvent.eventNumber} (${eventPool.courseLabel} · ${poolLanes} lintasan).`);
+            }}
+            className="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-bold cursor-pointer shrink-0 transition-colors"
+          >
+            Generate Ulang Nomor Ini
+          </button>
+        </div>
+      )}
+
       {/* Interactive Visual Swimming Pool Lanes */}
       <div className="bg-slate-900 rounded-2xl border border-slate-800 p-4 sm:p-6 text-white shadow-lg space-y-4">
-        <div className="flex items-center justify-between border-b border-slate-800 pb-3">
-          <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-3">
+          <div className="flex flex-wrap items-center gap-2">
             <span className="text-xs font-bold uppercase tracking-wider text-sky-400">
               Visualisasi Kolam Renang: Seri {selectedHeatNumber} dari {totalHeats || 1}
             </span>
             <span className="text-[11px] text-slate-400">
-              ({championship.poolLanes} Lintasan, Panjang {championship.poolLength})
+              ({poolLanes} Lintasan, {eventPool.courseLabel})
             </span>
           </div>
 
@@ -311,14 +354,14 @@ export const SeedingView: React.FC = () => {
 
         {/* Lanes Container */}
         <div className="space-y-2">
-          {Array.from({ length: championship.poolLanes }, (_, idx) => {
+          {Array.from({ length: poolLanes }, (_, idx) => {
             const laneNum = idx + 1;
             const laneAlloc = currentHeat?.lanes.find(l => l.laneNumber === laneNum);
             const athlete = laneAlloc ? athleteMap.get(laneAlloc.athleteId) : null;
             const club = athlete ? clubMap.get(athlete.clubId) : null;
             const isCenterLane = centerLanes.includes(laneNum);
-            const isLaneActive = !championship.activeLanes || championship.activeLanes.includes(laneNum);
-            const colorInfo = getDefaultLaneColor(laneNum, championship.poolLanes);
+            const isLaneActive = activeLaneSet.has(laneNum);
+            const colorInfo = getDefaultLaneColor(laneNum, poolLanes);
             const laneDetail = championship.laneDetails?.[laneNum];
 
             return (
@@ -425,7 +468,7 @@ export const SeedingView: React.FC = () => {
         <div className="pt-2 border-t border-slate-800 flex items-start gap-2.5 text-xs text-slate-400">
           <Info className="w-4 h-4 text-sky-400 shrink-0 mt-0.5" />
           <p>
-            <strong>Aturan Seeding ({championship.poolLanes} Lintasan — Prioritas: {laneOrder.join(', ')}):</strong> Peserta dengan <strong>seed time</strong> (tercepat di seri akhir) dan <strong>KU paling tua</strong> menempati lintasan tengah ({centerLanesComma} ke luar), sedangkan peserta <strong>KU termuda (NT)</strong> menempati seri awal dan lintasan luar.
+            <strong>Aturan Seeding ({eventPool.courseLabel} · {poolLanes} Lintasan — Prioritas: {laneOrder.join(', ')}):</strong> Peserta dengan <strong>seed time</strong> (tercepat di seri akhir) dan <strong>KU paling tua</strong> menempati lintasan tengah ({centerLanesComma} ke luar), sedangkan peserta <strong>KU termuda (NT)</strong> menempati seri awal dan lintasan luar.
           </p>
         </div>
       </div>
@@ -474,7 +517,7 @@ export const SeedingView: React.FC = () => {
                     onChange={e => setToLane(Number(e.target.value))}
                     className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg focus:outline-hidden"
                   >
-                    {Array.from({ length: championship.poolLanes }, (_, i) => i + 1).map(ln => (
+                    {Array.from({ length: poolLanes }, (_, i) => i + 1).map(ln => (
                       <option key={ln} value={ln}>
                         Lintasan {ln}
                       </option>

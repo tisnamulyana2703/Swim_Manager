@@ -120,7 +120,7 @@ export function buildChampionshipSpreadsheetData(
     ['Penyelenggara', championship.organizer],
     ['Lokasi / Venue', championship.venue],
     ['Kota Penyelenggaraan', championship.city],
-    ['Spesifikasi Kolam', `${championship.poolLength} (${championship.poolLanes} Lintasan)`],
+    ['Spesifikasi Kolam', championship.useDualPoolLanes ? `25m Fun Swimming (${championship.poolLanes25m ?? 9} Lintasan) | 50m Prestasi (${championship.poolLanes50m ?? 6} Lintasan)` : `${championship.poolLength} (${championship.poolLanes} Lintasan)`],
     ['Tanggal Mulai', championship.startDate],
     ['Tanggal Selesai', championship.endDate],
     ['Sistem Timing', championship.timingDeviceType === 'AUTOMATIC_TOUCHPAD' ? 'Automatic Timing System (Touchpad)' : championship.timingDeviceType === 'SEMI_AUTOMATIC' ? 'Semi-Automatic' : 'Manual Stopwatch'],
@@ -505,12 +505,25 @@ export function parseSheetsToChampionshipData(
     else if (key.includes('lokasi') || key.includes('venue')) championship.venue = val;
     else if (key.includes('kota')) championship.city = val;
     else if (key.includes('spesifikasi kolam')) {
-      championship.poolLength = val.includes('25') ? '25m' : '50m';
-      const lanesMatch = val.match(/(\d+)\s*lintasan/i);
-      if (lanesMatch) {
-        const lanesNum = parseInt(lanesMatch[1], 10);
-        if (lanesNum >= 1 && lanesNum <= 12) {
-          championship.poolLanes = lanesNum;
+      const m25 = val.match(/25\s*m[^|]*?\((\d+)\s*lintasan\)/i);
+      const m50 = val.match(/50\s*m[^|]*?\((\d+)\s*lintasan\)/i);
+      if (m25 && m50) {
+        const l25 = parseInt(m25[1], 10);
+        const l50 = parseInt(m50[1], 10);
+        if (l25 >= 1 && l25 <= 12 && l50 >= 1 && l50 <= 12) {
+          championship.useDualPoolLanes = true;
+          championship.poolLanes25m = l25;
+          championship.poolLanes50m = l50;
+          championship.poolLanes = l50;
+        }
+      } else {
+        championship.poolLength = val.includes('25') ? '25m' : '50m';
+        const lanesMatch = val.match(/(\d+)\s*lintasan/i);
+        if (lanesMatch) {
+          const lanesNum = parseInt(lanesMatch[1], 10);
+          if (lanesNum >= 1 && lanesNum <= 12) {
+            championship.poolLanes = lanesNum;
+          }
         }
       }
     } else if (key.includes('tanggal mulai')) {

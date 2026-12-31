@@ -33,7 +33,7 @@ import {
   PRESET_AGE_GROUPS_PER_AGE,
   PRESET_AGE_GROUPS_PRSI_KU
 } from '../data/sampleData';
-import { autoSeedEvent, manualLaneReassign, SeedingSummary } from '../utils/seeding';
+import { autoSeedEvent, manualLaneReassign, resolvePoolConfigForEvent, SeedingSummary } from '../utils/seeding';
 import { calculateBestSwimmers, calculateClubMedalTally, calculateEventResults } from '../utils/scoring';
 import { calculateAge, determineAgeGroup, generateRegisterNumber, parseTimeToMs, formatAgeGroupLabel, getEventAgeGroupCodes } from '../utils/timeUtils';
 import { 
@@ -743,8 +743,12 @@ export const SwimDataProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     if (!Number.isInteger(heatNumber) || heatNumber < 1) {
       return { ok: false, error: `Nomor seri tidak valid pada acara #${event.eventNumber}.` };
     }
-    if (!Number.isInteger(laneNumber) || laneNumber < 1 || laneNumber > championship.poolLanes) {
-      return { ok: false, error: `Nomor lintasan harus antara 1–${championship.poolLanes} pada acara #${event.eventNumber}.` };
+    const eventPool = resolvePoolConfigForEvent(championship, event);
+    if (!Number.isInteger(laneNumber) || laneNumber < 1 || laneNumber > eventPool.poolLanes) {
+      return {
+        ok: false,
+        error: `Nomor lintasan harus antara 1–${eventPool.poolLanes} (${eventPool.courseLabel}) pada acara #${event.eventNumber}.`,
+      };
     }
 
     const clonedHeats = JSON.parse(JSON.stringify(event.heats || [])) as Heat[];
@@ -1186,12 +1190,13 @@ export const SwimDataProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     if (!event) return;
 
     const entries = buildEventSeedEntries(eventId);
+    const eventPool = resolvePoolConfigForEvent(championship, event);
     const heats = autoSeedEvent(
       event, 
       entries, 
-      championship.poolLanes, 
-      championship.activeLanes, 
-      championship.customLaneOrder
+      eventPool.poolLanes, 
+      eventPool.activeLanes, 
+      eventPool.customLaneOrder
     );
 
     setEvents(prev => prev.map(e => {
@@ -1224,12 +1229,13 @@ export const SwimDataProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       }
 
       const entries = buildEventSeedEntries(event.id);
+      const eventPool = resolvePoolConfigForEvent(championship, event);
       const heats = autoSeedEvent(
         event,
         entries,
-        championship.poolLanes,
-        championship.activeLanes,
-        championship.customLaneOrder
+        eventPool.poolLanes,
+        eventPool.activeLanes,
+        eventPool.customLaneOrder
       );
 
       if (heats.length > 0) {

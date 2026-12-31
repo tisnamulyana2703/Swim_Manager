@@ -12,6 +12,7 @@ import {
   generateRegisterNumber,
   getCategoryLetter,
 } from '../utils/timeUtils';
+import { resolvePoolConfigForEvent } from '../utils/seeding';
 import {
   AlertCircle,
   CheckCircle2,
@@ -71,18 +72,14 @@ export const ManualLaneEntryModal: React.FC<ManualLaneEntryModalProps> = ({
   const athleteMap = useMemo(() => new Map(athletes.map(a => [a.id, a])), [athletes]);
   const clubMap = useMemo(() => new Map(clubs.map(c => [c.id, c])), [clubs]);
 
-  const poolLanes = championship.poolLanes || 6;
-  const activeLaneSet = useMemo(() => {
-    if (Array.isArray(championship.activeLanes) && championship.activeLanes.length > 0) {
-      return new Set(championship.activeLanes);
-    }
-    return new Set(Array.from({ length: poolLanes }, (_, i) => i + 1));
-  }, [championship.activeLanes, poolLanes]);
-
-  const allLaneNumbers = useMemo(
-    () => Array.from({ length: poolLanes }, (_, i) => i + 1),
-    [poolLanes]
-  );
+  const getEventPoolInfo = (ev: SwimEvent) => {
+    const cfg = resolvePoolConfigForEvent(championship, ev);
+    return {
+      ...cfg,
+      activeLaneSet: new Set(cfg.activeLanes),
+      allLaneNumbers: Array.from({ length: cfg.poolLanes }, (_, i) => i + 1),
+    };
+  };
 
   // Live KU preview for late athlete
   const previewAge = useMemo(
@@ -120,6 +117,7 @@ export const ManualLaneEntryModal: React.FC<ManualLaneEntryModalProps> = ({
 
   // Helper: pick the best empty heat & lane suggestion without touching existing swimmers
   const findDefaultEmptySlot = (ev: SwimEvent): { heatNumber: number; laneNumber: number } => {
+    const { activeLaneSet, allLaneNumbers } = getEventPoolInfo(ev);
     const sortedHeats = [...(ev.heats || [])].sort((a, b) => a.heatNumber - b.heatNumber);
     for (const h of sortedHeats) {
       const occupied = new Set(h.lanes.map(l => l.laneNumber));
@@ -141,6 +139,7 @@ export const ManualLaneEntryModal: React.FC<ManualLaneEntryModalProps> = ({
 
   // Helper: get first empty lane in a specific heat
   const findFirstEmptyLaneInHeat = (ev: SwimEvent, heatNumber: number): number => {
+    const { activeLaneSet, allLaneNumbers } = getEventPoolInfo(ev);
     const heat = (ev.heats || []).find(h => h.heatNumber === heatNumber);
     if (!heat) return allLaneNumbers.find(l => activeLaneSet.has(l)) || 1;
     const occupied = new Set(heat.lanes.map(l => l.laneNumber));
@@ -489,6 +488,7 @@ export const ManualLaneEntryModal: React.FC<ManualLaneEntryModalProps> = ({
                   availableEvents.map(ev => {
                     const draft = selectedDrafts.find(d => d.eventId === ev.id);
                     const isSelected = Boolean(draft);
+                    const evPool = getEventPoolInfo(ev);
                     const sortedHeats = [...(ev.heats || [])].sort(
                       (a, b) => a.heatNumber - b.heatNumber
                     );
@@ -528,6 +528,15 @@ export const ManualLaneEntryModal: React.FC<ManualLaneEntryModalProps> = ({
                                 <span className="text-[10px] bg-slate-100 text-slate-600 px-1.5 py-0.5 rounded font-semibold border border-slate-200">
                                   {getEventAgeGroupsLabel(ev)}
                                 </span>
+                                {championship.useDualPoolLanes && (
+                                  <span className={`text-[10px] px-1.5 py-0.5 rounded font-bold border ${
+                                    evPool.courseType === '25m'
+                                      ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                                      : 'bg-indigo-50 text-indigo-800 border-indigo-200'
+                                  }`}>
+                                    {evPool.courseLabel} · {evPool.poolLanes}L
+                                  </span>
+                                )}
                               </div>
                               <div className="text-[10.5px] text-slate-500 mt-0.5">
                                 {hasHeats ? (
@@ -612,7 +621,7 @@ export const ManualLaneEntryModal: React.FC<ManualLaneEntryModalProps> = ({
                                   >
                                     {sortedHeats.map(h => (
                                       <option key={h.heatNumber} value={h.heatNumber}>
-                                        Seri {h.heatNumber} ({h.lanes.length}/{poolLanes} lintasan terisi)
+                                        Seri {h.heatNumber} ({h.lanes.length}/{evPool.poolLanes} lintasan terisi)
                                         {h.isCompleted ? ' • Selesai' : ''}
                                       </option>
                                     ))}
@@ -635,7 +644,7 @@ export const ManualLaneEntryModal: React.FC<ManualLaneEntryModalProps> = ({
                                     }
                                     className="w-full px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-300 rounded-md font-semibold focus:outline-hidden focus:border-sky-500 focus:bg-white"
                                   >
-                                    {allLaneNumbers.map(laneNo => {
+                                    {evPool.allLaneNumbers.map(laneNo => {
                                       const occupant = selectedHeatObj?.lanes.find(
                                         l => l.laneNumber === laneNo
                                       );
@@ -643,7 +652,7 @@ export const ManualLaneEntryModal: React.FC<ManualLaneEntryModalProps> = ({
                                       const occName = occupant
                                         ? athleteMap.get(occupant.athleteId)?.name || 'Peserta lain'
                                         : '';
-                                      const isInactive = !activeLaneSet.has(laneNo);
+                                      const isInactive = !evPool.activeLaneSet.has(laneNo);
                                       return (
                                         <option
                                           key={laneNo}

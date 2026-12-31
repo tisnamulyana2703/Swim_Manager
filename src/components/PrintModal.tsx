@@ -17,6 +17,7 @@ import { groupBestSwimmersByAgeGroup, matchesSwimmerAgeGroup } from '../utils/sc
 import { Printer, X, Download, Filter, Sparkles, Edit3, ChevronDown, Check } from 'lucide-react';
 import { SwimEvent } from '../types/swim';
 import { LetterheadBanner } from './LetterheadBanner';
+import { formatChampionshipPoolSummary, resolvePoolConfigForEvent } from '../utils/seeding';
 
 export const PrintModal: React.FC = () => {
   const { 
@@ -1565,7 +1566,7 @@ export const PrintModal: React.FC = () => {
                   {championship.name}
                 </h1>
                 <div className="text-xs text-slate-600">
-                  {championship.venue} · Kolam {championship.poolLength} ({championship.poolLanes} Lintasan) · {formatChampionshipDateRange(championship.startDate, championship.endDate)}
+                  {championship.venue} · {formatChampionshipPoolSummary(championship)} · {formatChampionshipDateRange(championship.startDate, championship.endDate)}
                 </div>
               </div>
             </LetterheadBanner>
@@ -1805,7 +1806,7 @@ export const PrintModal: React.FC = () => {
                   DAFTAR PESERTA PER NOMOR LOMBA (NOMOR LIST)
                 </div>
                 <div className="text-[11px] text-black mt-0.5">
-                  {championship.venue} · Kolam {championship.poolLength} ({championship.poolLanes} Lintasan) · {formatChampionshipDateRange(championship.startDate, championship.endDate)}
+                  {championship.venue} · {formatChampionshipPoolSummary(championship)} · {formatChampionshipDateRange(championship.startDate, championship.endDate)}
                 </div>
               </LetterheadBanner>
 
@@ -1933,7 +1934,7 @@ export const PrintModal: React.FC = () => {
                   BUKU ACARA PERTANDINGAN & SUSUNAN LINTASAN LENGKAP (MEET PROGRAM / START LIST)
                 </div>
                 <div className="text-[11px] text-black mt-0.5">
-                  {championship.venue} · Kolam {championship.poolLength} ({championship.poolLanes} Lintasan) · {formatChampionshipDateRange(championship.startDate, championship.endDate)}
+                  {championship.venue} · {formatChampionshipPoolSummary(championship)} · {formatChampionshipDateRange(championship.startDate, championship.endDate)}
                   {bukuAcaraSession !== 'ALL' && ` · Sesi ${bukuAcaraSession}`}
                 </div>
               </LetterheadBanner>
@@ -1956,6 +1957,10 @@ export const PrintModal: React.FC = () => {
                     </div>
                     <div className="text-[11px] font-mono text-black font-semibold">
                       Sesi {ev.session} · {ev.round === 'TIMED_FINAL' ? 'Timed Final' : 'Babak Penyisihan'} · {ev.heats?.length || 0} Seri
+                      {championship.useDualPoolLanes && (() => {
+                        const evPool = resolvePoolConfigForEvent(championship, ev);
+                        return ` · ${evPool.shortLabel} (${evPool.poolLanes} Lintasan)`;
+                      })()}
                       {ev.meetRecord && ` · Rekor: ${ev.meetRecord.time} (${ev.meetRecord.holder})`}
                     </div>
                   </div>
@@ -2077,7 +2082,7 @@ export const PrintModal: React.FC = () => {
                   DAFTAR SUSUNAN LINTASAN PERTANDINGAN (START LIST)
                 </div>
                 <div className="text-[11px] text-black mt-0.5">
-                  {championship.venue} · Kolam {championship.poolLength} ({championship.poolLanes} Lintasan) · {formatChampionshipDateRange(championship.startDate, championship.endDate)}
+                  {championship.venue} · {formatChampionshipPoolSummary(championship)} · {formatChampionshipDateRange(championship.startDate, championship.endDate)}
                 </div>
               </LetterheadBanner>
 
@@ -2098,6 +2103,10 @@ export const PrintModal: React.FC = () => {
                   </div>
                   <div className="text-[11px] font-mono text-black font-semibold">
                     Sesi {targetEvent.session} · {targetEvent.round === 'TIMED_FINAL' ? 'Timed Final' : 'Babak Penyisihan'} · {targetEvent.heats?.length || 0} Seri
+                    {championship.useDualPoolLanes && (() => {
+                      const evPool = resolvePoolConfigForEvent(championship, targetEvent);
+                      return ` · ${evPool.shortLabel} (${evPool.poolLanes} Lintasan)`;
+                    })()}
                     {targetEvent.meetRecord && ` · Rekor: ${targetEvent.meetRecord.time} (${targetEvent.meetRecord.holder})`}
                   </div>
                 </div>
@@ -2341,7 +2350,7 @@ export const PrintModal: React.FC = () => {
                           {championship.name}
                         </h1>
                         <div className="text-[10px] text-slate-700 mt-0.5 leading-snug">
-                          {championship.venue} · Kolam {championship.poolLength} ({championship.poolLanes} Lintasan) · {formatChampionshipDateRange(championship.startDate, championship.endDate)}
+                          {championship.venue} · {formatChampionshipPoolSummary(championship)} · {formatChampionshipDateRange(championship.startDate, championship.endDate)}
                         </div>
                       </LetterheadBanner>
 
